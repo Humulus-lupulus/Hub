@@ -7,5 +7,5 @@ export const CONFIG = {
     messagingSenderId: "145454424461",
     appId: "1:145454424461:web:008de94b990a23f8f29dc4"
   },
-  vapidPublicKey: "BAmn-kmtl-saDZ2gXwI1IIyNgQlxvEojwSQACjOGG8WRHE-CVasHccCGMo-c1yDJcPfdm41w--Xszb-oc06-jcY"
+  vapidPublicKey: "BHfj2IFmjo5rVpoE1eoxtLwanI1s4_FKhs8fwvcuBdtcdi7wiUhIY-Wa2MESs6hP2hgMI2aDVYGTlovPFGe_Ymw"
 };

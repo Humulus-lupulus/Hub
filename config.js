@@ -1,21 +1,11 @@
-// ─────────────────────────────────────────────────────────────
-//  Sarah's Hub · settings you fill in once (see the setup guide)
-// ─────────────────────────────────────────────────────────────
-//
-//  1. FIREBASE: Firebase console → Project settings → General →
-//     "Your apps" → Web app → copy the firebaseConfig values here.
-//  2. VAPID PUBLIC KEY: open keys.html from your site, copy the PUBLIC key here.
-//
-//  Until these are filled in, the app runs in "this device only" mode.
-
 export const CONFIG = {
   firebase: {
-    apiKey: "PASTE_API_KEY",
-    authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
-    projectId: "PASTE_PROJECT_ID",
-    storageBucket: "PASTE_PROJECT_ID.appspot.com",
-    messagingSenderId: "PASTE_SENDER_ID",
-    appId: "PASTE_APP_ID"
+    apiKey: "AIzaSyCSQabScRSX8bGeMmC0EtRJXfoH5K03NtI",
+    authDomain: "sarahs-hub.firebaseapp.com",
+    projectId: "sarahs-hub",
+    storageBucket: "sarahs-hub.firebasestorage.app",
+    messagingSenderId: "145454424461",
+    appId: "1:145454424461:web:008de94b990a23f8f29dc4"
   },
-  vapidPublicKey: "PASTE_VAPID_PUBLIC_KEY"
+  vapidPublicKey: "BAmn-kmtl-saDZ2gXwI1IIyNgQlxvEojwSQACjOGG8WRHE-CVasHccCGMo-c1yDJcPfdm41w--Xszb-oc06-jcY"
 };

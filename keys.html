@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Make reminder keys</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+body{padding:24px 16px}.box{max-width:640px;margin:0 auto}
+.k{font:13px/1.4 ui-monospace,Menlo,monospace;word-break:break-all;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:6px 0 4px}
+h1{font-family:"Instrument Serif",serif;font-weight:400;font-size:34px;margin:0 0 8px}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>Make your reminder keys</h1>
+  <p class="muted">These two keys let the reminder service send notifications to your devices. They're made right here in your browser and never sent anywhere. Do this once.</p>
+  <button class="btn pri" id="go">Make keys</button>
+  <div id="out" style="display:none;margin-top:18px">
+    <div class="field"><span class="lbl">Public key</span><div class="k" id="pub"></div><button class="btn sm" data-copy="pub">Copy public key</button></div>
+    <div class="field"><span class="lbl">Private key (keep secret)</span><div class="k" id="priv"></div><button class="btn sm" data-copy="priv">Copy private key</button></div>
+    <div class="notice warn">Save both now. If you leave this page, you'll need to make new ones (that's fine, just update everything that uses them). The public key goes in <b>config.js</b> and in GitHub as <b>VAPID_PUBLIC_KEY</b>. The private key goes only in GitHub as <b>VAPID_PRIVATE_KEY</b>.</div>
+  </div>
+</div>
+<script>
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+document.getElementById('go').onclick = async () => {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const raw = await crypto.subtle.exportKey('raw', kp.publicKey);
+  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  document.getElementById('pub').textContent = b64u(raw);
+  document.getElementById('priv').textContent = jwk.d;
+  document.getElementById('out').style.display = 'block';
+};
+document.addEventListener('click', e => {
+  const k = e.target.dataset && e.target.dataset.copy; if (!k) return;
+  navigator.clipboard.writeText(document.getElementById(k).textContent).then(() => { e.target.textContent = 'Copied'; });
+});
+</script>
+</body>
+</html>

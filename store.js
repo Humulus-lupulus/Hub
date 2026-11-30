@@ -3,7 +3,7 @@
 import { CONFIG } from './config.js';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
-const COLLS = ['tasks', 'events', 'projects', 'days', 'reviews', 'subs'];
+const COLLS = ['tasks', 'events', 'projects', 'days', 'reviews', 'subs', 'grocery'];
 
 export const DEFAULT_SETTINGS = {
   name: 'Sarah',
@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS = {
   bannerImage: '',
   hideAff: false,
   sections: [
-    { key: 'today', on: true }, { key: 'next', on: true }, { key: 'todos', on: true },
+    { key: 'today', on: true }, { key: 'next', on: true }, { key: 'calendar', on: true }, { key: 'todos', on: true }, { key: 'groceries', on: true },
     { key: 'checkins', on: true }, { key: 'mirror', on: true }, { key: 'projects', on: false }
   ],
   reminders: {
@@ -57,7 +57,7 @@ export function mergeSettings(s) {
 }
 
 function emptyState() {
-  return { settings: mergeSettings({}), tasks: [], events: [], projects: [], days: {}, reviews: {}, subs: [], ready: false };
+  return { settings: mergeSettings({}), tasks: [], events: [], projects: [], days: {}, reviews: {}, subs: [], grocery: [], ready: false };
 }
 
 /* ───────────── device-only store ───────────── */
@@ -68,7 +68,7 @@ function localStore(onChange, onAuth) {
   if (!S.seeded) { S.projects = SEED_PROJECTS.map(p => ({ id: uid(), ...p, updated: today() })); S.seeded = true; }
   S.settings = mergeSettings(S.settings); S.ready = true;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} onChange(S); };
-  const arr = { tasks: 1, events: 1, projects: 1, subs: 1 };
+  const arr = { tasks: 1, events: 1, projects: 1, subs: 1, grocery: 1 };
   const api = {
     mode: 'local', state: () => S, status: () => 'local',
     put(coll, obj) { const o = { ...obj, id: obj.id || uid() };

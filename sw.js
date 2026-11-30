@@ -1,6 +1,6 @@
 // Service worker: offline support + push notifications.
 // Bump VERSION whenever you change app files so phones pick up the update.
-const VERSION = 'hub-v1';
+const VERSION = 'hub-v3';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './store.js', './config.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',

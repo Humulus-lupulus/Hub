@@ -12,6 +12,7 @@ const TODAY = () => iso(today0());
 const monday = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return addDays(x, -((x.getDay() + 6) % 7)); };
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAYNAME = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONFULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const between = (a, b) => Math.round((pISO(b) - pISO(a)) / 864e5);
 const nowHM = () => { const n = new Date(); return pad(n.getHours()) + ':' + pad(n.getMinutes()); };
@@ -46,6 +47,7 @@ const I = {
   body: ic('<path d="M3 12h4l2-4 4 8 2-4h6"/>'),
   family: ic('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5M15 15c3 0 6 1.5 6 5"/>'),
   self: ic('<path d="M12 20s-8-5-8-11a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z"/>'),
+  cart: ic('<circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M2.5 4H5l2.3 10.8a2 2 0 0 0 2 1.6h7.1a2 2 0 0 0 2-1.6L20.5 8H6"/>'),
   dreams: ic('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>')
 };
 const MOODS = [['work', 'Work', I.work], ['body', 'Body', I.body], ['family', 'Family', I.family], ['self', 'Self', I.self], ['home', 'Home', I.home], ['dreams', 'Dreams', I.dreams]];
@@ -57,14 +59,14 @@ const THEMES = {
   mint: ['#8edbc6', '#bfeedd', '#fbf8e6', '#c9e6f7', '#9fb7f0'],
   lavender: ['#b7a8f2', '#d8cdf7', '#fff4ec', '#f9cddd', '#8ec6ea']
 };
-const SECTION_NAMES = { today: 'Today and countdown', next: 'Next up', todos: 'To-dos', checkins: 'Check-ins', mirror: 'Mirror time', projects: 'Projects' };
+const SECTION_NAMES = { today: 'Today and countdown', next: 'Next up', calendar: 'Month calendar', todos: 'To-dos', groceries: 'Groceries', checkins: 'Check-ins', mirror: 'Mirror time', projects: 'Projects' };
 const COLORS = ['#4fb7c4', '#c23a6c', '#8f7ee8', '#e8954a', '#3fa772', '#5b8def', '#7c828b'];
-const TABS = [['today', 'Today', I.home, 'Dashboard'], ['week', 'Week', I.cal, 'Planner'], ['projects', 'Projects', I.folder, 'Projects'], ['review', 'Review', I.review, 'Weekly review'], ['me', 'Me', I.user, 'Me']];
+const TABS = [['today', 'Today', I.home, 'Dashboard'], ['week', 'Week', I.cal, 'Planner'], ['shop', 'Shop', I.cart, 'Groceries'], ['projects', 'Projects', I.folder, 'Projects'], ['review', 'Review', I.review, 'Weekly review'], ['me', 'Me', I.user, 'Me']];
 
 /* ═════════════ state ═════════════ */
 let store = null, S = null;
 const U = {
-  tab: 'today', weekOff: 0, selDay: null, todo: 'today', pf: 'all', affIdx: Math.floor(Math.random() * 50),
+  tab: 'today', weekOff: 0, monOff: 0, selDay: null, todo: 'today', pf: 'all', affIdx: Math.floor(Math.random() * 50),
   modal: null, armed: null, user: undefined, authMode: 'in', authErr: '', authBusy: false, dirty: false,
   push: { state: 'unknown' }, listening: false, importOpen: false
 };
@@ -134,9 +136,10 @@ function render() {
   if (U.user === undefined || (U.user && !S?.ready)) { $root.innerHTML = `<div class="boot"><span class="dot"></span>Loading your hub…</div>`; return; }
   if (U.user === null) { $root.innerHTML = authView(); return; }
   document.title = st().title;
-  const views = { today: todayView, week: weekView, projects: projectsView, review: reviewView, me: meView };
+  const views = { today: todayView, week: weekView, shop: shopView, projects: projectsView, review: reviewView, me: meView };
   $root.innerHTML = `<div class="app"><div class="wrap">${header()}${views[U.tab]()}</div>${bnav()}</div>${modal()}`;
   syncBadge();
+  if (U.refocus) { const el = document.getElementById(U.refocus); U.refocus = null; if (el) el.focus(); }
   if (U.modal && !U.modal.focused) { U.modal.focused = true; const i = $root.querySelector('.modal input:not([type=hidden]), .modal textarea'); if (i && wide()) i.focus(); }
 }
 function syncBadge() {
@@ -297,15 +300,15 @@ function todayView() {
   const banner = `<div class="banner" style="${bannerBg()}"></div>`;
   if (wide()) {
     return `${banner}<div class="dash">
-      <aside class="side">${on('today') ? secToday() : ''}${on('next') ? secNext() : ''}${on('checkins') ? secCheckins(true) : ''}${secHeads()}</aside>
+      <aside class="side">${on('today') ? secToday() : ''}${on('next') ? secNext() : ''}${on('calendar') ? secMonth() : ''}${on('checkins') ? secCheckins(true) : ''}${on('groceries') ? secGroceries() : ''}${secHeads()}</aside>
       <div class="mainc">${secQuick()}${secCalendar()}${on('mirror') ? secMirror() : ''}
         ${on('todos') && on('projects') ? `<div class="duo">${secTodos()}${secProjects()}</div>` : on('todos') ? secTodos() : on('projects') ? secProjects() : ''}</div></div>`;
   }
-  const map = { today: secToday, next: secNext, todos: secTodos, checkins: () => secCheckins(false), mirror: secMirror, projects: secProjects };
+  const map = { today: secToday, next: secNext, calendar: secMonth, todos: secTodos, groceries: secGroceries, checkins: () => secCheckins(false), mirror: secMirror, projects: secProjects };
   const parts = []; let quickPlaced = false;
   for (const s of st().sections) {
     if (!s.on) continue;
-    if (!quickPlaced && s.key !== 'today' && s.key !== 'next') { parts.push(secQuick()); quickPlaced = true; }
+    if (!quickPlaced && s.key !== 'today' && s.key !== 'next' && s.key !== 'calendar') { parts.push(secQuick()); quickPlaced = true; }
     parts.push(map[s.key]());
   }
   if (!quickPlaced) parts.push(secQuick());
@@ -341,6 +344,66 @@ function weekView() {
     <section class="card agenda" style="padding:6px 14px">${items.length ? items.join('') : `<div class="empty">Nothing on ${DAYNAME[sd.getDay()]}.</div>`}
       <div style="display:flex;gap:8px;padding:8px 0"><button class="btn sm" data-a="newTask" data-d="${sel}">${I.plus}Task</button><button class="btn sm" data-a="newEv" data-d="${sel}">${I.plus}Event</button></div></section>
     ${secProjects()}</div>`;
+}
+
+
+
+/* ─── month calendar ─── */
+function secMonth() {
+  const td = today0(), base = new Date(td.getFullYear(), td.getMonth() + U.monOff, 1), t = TODAY();
+  const start = monday(base), cells = [];
+  for (let i = 0; i < 42; i++) {
+    const d = addDays(start, i), k = iso(d), onDay = tasksOn(k);
+    cells.push({ k, n: d.getDate(), out: d.getMonth() !== base.getMonth(), today: k === t,
+      evs: eventsOn(k).length, tks: onDay.filter(x => x.status !== 'done').length, late: onDay.some(isLate) });
+  }
+  while (cells.length > 35 && cells.slice(35).every(c => c.out)) cells.length = 35;
+  return `<section class="card">
+    <div class="h"><span class="t">Calendar</span><span class="s">${MONFULL[base.getMonth()]} ${base.getFullYear()}</span>
+      <div class="r">${U.monOff ? `<button class="link" data-a="mon" data-k="0">Today</button>` : ''}<button class="round" data-a="mon" data-k="-1" aria-label="Previous month">${I.left}</button><button class="round" data-a="mon" data-k="1" aria-label="Next month">${I.right}</button></div></div>
+    <div class="mhead">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}</div>
+    <div class="mgrid">${cells.map(c => `<button class="mday ${c.out ? 'out' : ''} ${c.today ? 'now' : ''}" data-a="monDay" data-k="${c.k}" aria-label="${fmtDay(c.k)}${c.evs ? `, ${c.evs} event${c.evs === 1 ? '' : 's'}` : ''}${c.tks ? `, ${c.tks} task${c.tks === 1 ? '' : 's'}` : ''}">
+      <b>${c.n}</b><span class="dots">${c.evs ? '<span class="d e"></span>' : ''}${c.tks ? `<span class="d ${c.late ? 'l' : 't'}"></span>` : ''}</span></button>`).join('')}</div>
+    <div class="mkey"><span><span class="d e"></span>Event</span><span><span class="d t"></span>Task</span><span><span class="d l"></span>Overdue</span></div>
+  </section>`;
+}
+
+/* ─── groceries ─── */
+function groceryRow(x) {
+  return `<div class="task ${x.done ? 'done' : ''}">
+    <button class="chk ${x.done ? 'on' : ''}" data-a="gtoggle" data-id="${x.id}" aria-label="${x.done ? 'Put back on the list' : 'Check off'}">${x.done ? I.check : ''}</button>
+    <button class="body" data-a="gtoggle" data-id="${x.id}"><span class="tt">${esc(x.name)}</span></button>
+    <span class="acts"><button data-a="gdel" data-id="${x.id}" aria-label="Remove">${U.armed === 'g' + x.id ? '<b style="color:var(--pink);font-size:11px">Del?</b>' : I.x}</button></span>
+  </div>`;
+}
+function shopForm() {
+  const sr = 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
+  return `<form class="quick" data-f="shop">
+    <label for="gq" class="sr">Add an item</label>
+    <input id="gq" name="g" autocomplete="off" enterkeyhint="done" placeholder="Add an item\u2026 milk, bread, eggs">
+    ${sr ? `<button type="button" class="mic ${U.listening ? 'on' : ''}" data-a="micShop" aria-label="Dictate">${I.mic}</button>` : ''}
+    <button class="go" aria-label="Add">${I.plus}</button></form>`;
+}
+function shopView() {
+  const items = (S.grocery || []).slice().sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (a.created || '').localeCompare(b.created || ''));
+  const open = items.filter(x => !x.done).length, got = items.length - open;
+  return `<div class="stack narrow">
+    <div class="wkhead"><div><h1 class="serif" style="font-size:30px;margin:0;font-weight:400">Groceries</h1>
+      <div class="muted" style="font-size:13px">${open} to get${got ? ` \u00b7 ${got} in the cart` : ''}</div></div>
+      ${got ? `<button class="btn sm ${U.armed === 'shop' ? 'warn' : ''}" data-a="clearShop">${U.armed === 'shop' ? 'Tap again to clear' : 'Clear checked'}</button>` : ''}</div>
+    ${shopForm()}
+    <div class="hint">Add several at once by separating them with commas.</div>
+    <section class="card flush"><div class="list">${items.length ? items.map(groceryRow).join('') : '<div class="empty">Nothing on the list yet.</div>'}</div></section>
+  </div>`;
+}
+function secGroceries() {
+  const open = (S.grocery || []).filter(x => !x.done).sort((a, b) => (a.created || '').localeCompare(b.created || ''));
+  const shown = open.slice(0, 5);
+  return `<section class="card flush">
+    <div class="h"><span class="t">Groceries</span><div class="r"><button class="link" data-a="tab" data-k="shop">${open.length ? 'Open list' : '+ Add'}</button></div></div>
+    ${shown.length ? `<div class="list">${shown.map(groceryRow).join('')}</div>${open.length > 5 ? `<div class="empty" style="padding:10px 12px"><button class="link" data-a="tab" data-k="shop">+ ${open.length - 5} more</button></div>` : ''}`
+      : '<div class="empty">Nothing on the list.</div>'}
+  </section>`;
 }
 
 /* ─── projects ─── */
@@ -459,17 +522,20 @@ function modal() {
 const setPath = (path, value) => { const o = {}; let cur = o; const ks = path.split('.'); ks.forEach((k, i) => { if (i === ks.length - 1) cur[k] = value; else cur = cur[k] = {}; }); return o; };
 function getPath(obj, path) { return path.split('.').reduce((o, k) => o == null ? o : o[k], obj); }
 function putTask(t) { store.put('tasks', t); }
-function goTab(k) { U.tab = k; U.weekOff = 0; U.armed = null; try { history.replaceState(null, '', '#' + k); } catch (_) {} window.scrollTo(0, 0); render(); }
+function goTab(k) { U.tab = k; U.weekOff = 0; U.monOff = 0; U.armed = null; try { history.replaceState(null, '', '#' + k); } catch (_) {} window.scrollTo(0, 0); render(); }
 
 $root.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
   const a = b.dataset.a, id = b.dataset.id, k = b.dataset.k;
   if (a === 'scrim') { if (e.target === b) { U.modal = null; U.armed = null; render(); } return; }
-  if (!['delTask', 'mdel', 'delAff'].includes(a)) U.armed = null;
+  if (!['delTask', 'mdel', 'delAff', 'gdel', 'clearShop'].includes(a)) U.armed = null;
   const T = id && S && S.tasks.find(t => t.id === id);
   switch (a) {
     case 'tab': goTab(k); break;
     case 'authmode': U.authMode = k; U.authErr = ''; render(); break;
+    case 'mon': U.monOff = k === '0' ? 0 : U.monOff + (+k); render(); break;
+    case 'monDay': { U.selDay = k; U.weekOff = Math.round((monday(pISO(k)) - monday(new Date())) / 6048e5); U.tab = 'week'; U.monOff = 0;
+      try { history.replaceState(null, '', '#week'); } catch (_) {} window.scrollTo(0, 0); render(); break; }
     case 'wk': U.weekOff = k === '0' ? 0 : U.weekOff + (+k); U.selDay = null; render(); break;
     case 'selDay': U.selDay = k; render(); break;
     case 'todo': U.todo = k; U.pf = 'all'; render(); break;
@@ -506,12 +572,17 @@ $root.addEventListener('click', e => {
     case 'photo': document.getElementById('photoIn').click(); break;
     case 'delAff': if (U.armed === 'aff' + k) { const A = st().affirmations.slice(); A.splice(+k, 1); store.setSettings({ affirmations: A }); U.armed = null; } else { U.armed = 'aff' + k; render(); } break;
     case 'importToggle': U.importOpen = !U.importOpen; render(); break;
+    case 'gtoggle': { const g = (S.grocery || []).find(x => x.id === id); if (g) store.patch('grocery', id, { done: !g.done }); break; }
+    case 'gdel': if (U.armed === 'g' + id) { store.del('grocery', id); U.armed = null; } else { U.armed = 'g' + id; render(); } break;
+    case 'clearShop': { if (U.armed !== 'shop') { U.armed = 'shop'; render(); break; }
+      const done = (S.grocery || []).filter(x => x.done); done.forEach(x => store.del('grocery', x.id)); U.armed = null; toast(`Cleared ${done.length}`); break; }
     case 'export': navigator.clipboard.writeText(JSON.stringify({ app: 'sarahs-hub', exported: new Date().toISOString(), settings: st(), tasks: S.tasks, events: S.events, projects: S.projects, days: S.days, reviews: S.reviews }, null, 2)).then(() => toast('Backup copied'), () => toast("Couldn't copy here")); break;
     case 'signOut': store.signOut(); break;
     case 'pushOn': enablePush(); break;
     case 'pushOff': disablePush(); break;
     case 'testPush': testPush(); break;
-    case 'mic': dictate(); break;
+    case 'mic': dictate('qa'); break;
+    case 'micShop': dictate('gq'); break;
   }
 });
 
@@ -533,10 +604,11 @@ $root.addEventListener('submit', async e => {
   if (kind === 'quick') {
     const q = (fd.get('q') || '').trim(); if (!q) return;
     const r = parseQuick(q); if (!r.title) { toast('Add a few words for the task'); return; }
+    f.reset();
     if (r.time) { const d = r.date || TODAY(); store.put('events', { title: r.title, date: d, time: r.time, end: '', remind: null }); toast(`Event added · ${fmtDay(d)} ${fmtTime(r.time)}`); }
     else { const d = r.date ?? (U.todo === 'tomorrow' ? iso(addDays(today0(), 1)) : U.todo === 'upcoming' ? '' : TODAY());
       store.put('tasks', { title: r.title, date: d, project: r.project || '', status: 'todo', created: new Date().toISOString() }); toast(d ? `Added for ${fmtDay(d)}` : 'Added'); }
-    f.reset(); return;
+    render(); return;
   }
   if (kind === 'modal') {
     const m = U.modal;
@@ -550,7 +622,17 @@ $root.addEventListener('submit', async e => {
         status: prev.status || 'Active', notes: prev.notes || '', updated: TODAY(), order: prev.order ?? S.projects.length }); }
     U.modal = null; U.armed = null; render(); return;
   }
-  if (kind === 'aff') { const a = (fd.get('a') || '').trim(); if (a) store.setSettings({ affirmations: (st().affirmations || []).concat([a]) }); f.reset(); return; }
+  if (kind === 'shop') {
+    const raw = (fd.get('g') || '').trim(); if (!raw) return;
+    const names = raw.split(',').map(x => x.trim()).filter(Boolean).slice(0, 40);
+    const now = new Date().toISOString();
+    f.reset(); U.refocus = 'gq';
+    names.forEach((n, i) => store.put('grocery', { name: n, done: false, created: now + '-' + String(i).padStart(2, '0') }));
+    render();
+    toast(names.length === 1 ? 'Added' : `Added ${names.length} items`);
+    return;
+  }
+  if (kind === 'aff') { const a = (fd.get('a') || '').trim(); if (!a) return; f.reset(); store.setSettings({ affirmations: (st().affirmations || []).concat([a]) }); render(); return; }
   if (kind === 'import') { await importBackup(fd.get('json')); return; }
 });
 
@@ -589,14 +671,14 @@ function setPhoto(file) {
 
 /* ═════════════ dictation ═════════════ */
 let rec = null;
-function dictate() {
+function dictate(target) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return;
   if (U.listening && rec) { rec.stop(); return; }
   rec = new SR(); rec.lang = 'en-US'; rec.interimResults = false;
-  rec.onresult = ev => { const t = ev.results[0][0].transcript; const qa = document.getElementById('qa'); if (qa) { qa.value = (qa.value ? qa.value + ' ' : '') + t; qa.focus(); } };
-  rec.onend = () => { U.listening = false; const b = $root.querySelector('[data-a=mic]'); if (b) b.classList.remove('on'); };
+  rec.onresult = ev => { const t = ev.results[0][0].transcript; const qa = document.getElementById(target || 'qa'); if (qa) { qa.value = (qa.value ? qa.value + ' ' : '') + t; qa.focus(); } };
+  rec.onend = () => { U.listening = false; const b = $root.querySelector('[data-a=mic],[data-a=micShop]'); if (b) b.classList.remove('on'); };
   rec.onerror = () => toast("Couldn't hear that. Try again, or use your keyboard's mic.");
-  U.listening = true; $root.querySelector('[data-a=mic]')?.classList.add('on'); rec.start();
+  U.listening = true; $root.querySelector('[data-a=mic],[data-a=micShop]')?.classList.add('on'); rec.start();
 }
 
 /* ═════════════ push notifications ═════════════ */

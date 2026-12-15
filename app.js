@@ -48,6 +48,7 @@ const I = {
   family: ic('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5M15 15c3 0 6 1.5 6 5"/>'),
   self: ic('<path d="M12 20s-8-5-8-11a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z"/>'),
   cart: ic('<circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M2.5 4H5l2.3 10.8a2 2 0 0 0 2 1.6h7.1a2 2 0 0 0 2-1.6L20.5 8H6"/>'),
+  clock: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   dreams: ic('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>')
 };
 const MOODS = [['work', 'Work', I.work], ['body', 'Body', I.body], ['family', 'Family', I.family], ['self', 'Self', I.self], ['home', 'Home', I.home], ['dreams', 'Dreams', I.dreams]];
@@ -59,7 +60,8 @@ const THEMES = {
   mint: ['#8edbc6', '#bfeedd', '#fbf8e6', '#c9e6f7', '#9fb7f0'],
   lavender: ['#b7a8f2', '#d8cdf7', '#fff4ec', '#f9cddd', '#8ec6ea']
 };
-const SECTION_NAMES = { today: 'Today and countdown', next: 'Next up', calendar: 'Month calendar', todos: 'To-dos', groceries: 'Groceries', checkins: 'Check-ins', mirror: 'Mirror time', projects: 'Projects' };
+const SECTION_NAMES = { today: 'Today and countdown', next: 'Next up', calendar: 'Month calendar', dump: 'Brain dump', todos: 'To-dos', groceries: 'Groceries', checkins: 'Check-ins', mirror: 'Mirror time', projects: 'Projects' };
+const REPEAT = { '': "Doesn't repeat", daily: 'Every day', weekdays: 'Weekdays (Mon–Fri)', weekly: 'Every week' };
 const COLORS = ['#4fb7c4', '#c23a6c', '#8f7ee8', '#e8954a', '#3fa772', '#5b8def', '#7c828b'];
 const TABS = [['today', 'Today', I.home, 'Dashboard'], ['week', 'Week', I.cal, 'Planner'], ['shop', 'Shop', I.cart, 'Groceries'], ['projects', 'Projects', I.folder, 'Projects'], ['review', 'Review', I.review, 'Weekly review'], ['me', 'Me', I.user, 'Me']];
 
@@ -83,7 +85,18 @@ const projects = () => S.projects.slice().sort((a, b) => (a.order ?? 99) - (b.or
 const proj = id => S.projects.find(p => p.id === id);
 const isLate = t => t.status !== 'done' && t.date && t.date < TODAY();
 const overdue = () => S.tasks.filter(isLate);
-const eventsOn = d => S.events.filter(e => e.date === d).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+function occursOn(e, d) {
+  if (!e.repeat) return e.date === d;
+  if (!e.date || d < e.date) return false;
+  const dow = pISO(d).getDay();
+  if (e.repeat === 'daily') return true;
+  if (e.repeat === 'weekdays') return dow >= 1 && dow <= 5;
+  if (e.repeat === 'weekly') return dow === pISO(e.date).getDay();
+  return false;
+}
+const doneOn = (e, d) => (e.doneOn || []).includes(d);
+const eventsOn = d => S.events.filter(e => occursOn(e, d)).map(e => e.date === d ? e : { ...e, date: d })
+  .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
 const tasksOn = d => S.tasks.filter(t => t.date === d);
 const dayDoc = d => S.days[d] || {};
 const countdown = () => st().countdownDate ? between(TODAY(), st().countdownDate) : null;
@@ -93,16 +106,24 @@ function bannerBg() {
   const c = THEMES[s.theme] || THEMES.sky;
   return `background-image:linear-gradient(100deg,${c[0]},${c[1]} 28%,${c[2]} 50%,${c[3]} 72%,${c[4]})`;
 }
-function nextUp() {
-  const t = TODAY(), now = nowHM();
-  return S.events.filter(e => e.date > t || (e.date === t && (!e.time || (e.end || e.time) >= now)))
-    .sort((a, b) => (a.date + (a.time || '00:00')).localeCompare(b.date + (b.time || '00:00')))[0];
+// The next few things coming up, soonest first. Timed items today come before all-day ones.
+function upcoming(n) {
+  const now = nowHM(), td = today0(), out = [];
+  for (let i = 0; i < 60 && out.length < n; i++) {
+    const d = iso(addDays(td, i));
+    let L = eventsOn(d).filter(e => !doneOn(e, d) && (i > 0 || !e.time || (e.end || e.time) >= now));
+    if (i === 0) L = L.filter(e => e.time).concat(L.filter(e => !e.time));
+    out.push(...L);
+  }
+  return out.slice(0, n);
 }
+const nextUp = () => upcoming(1)[0];
+const minsUntil = e => { if (!e.time) return null; const [h, m] = e.time.split(':').map(Number), n = new Date();
+  return Math.round((pISO(e.date).setHours(h, m, 0, 0) - n.getTime()) / 60000); };
 function whenLabel(e) {
   const t = TODAY();
   if (e.date === t && e.time) {
-    const [h, m] = e.time.split(':').map(Number), n = new Date();
-    const mins = h * 60 + m - (n.getHours() * 60 + n.getMinutes());
+    const mins = minsUntil(e);
     if (mins <= 0) return 'now';
     if (mins < 60) return `in ${mins} min`;
     return `in ${Math.floor(mins / 60)}h${mins % 60 ? ' ' + (mins % 60) + 'm' : ''}`;
@@ -112,10 +133,27 @@ function whenLabel(e) {
 
 /* quick-add parser: dates, times, #tags */
 function parseQuick(text) {
+  let notes = '', repeat = '', guessed = false;
+  const cut = text.indexOf('//'); if (cut >= 0) { notes = text.slice(cut + 2).trim(); text = text.slice(0, cut); }
   let t = ' ' + text + ' ', date = null, time = null, project = null; const td = today0();
+  const DOW3 = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  t = t.replace(/\s(?:every\s?day|daily)(?=\s)/i, () => { repeat = 'daily'; return ' '; });
+  if (!repeat) t = t.replace(/\s(?:every\s)?weekdays?(?=\s)/i, () => { repeat = 'weekdays'; return ' '; });
+  if (!repeat) t = t.replace(/\s(?:every\s)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues|tue|wed|thurs|thur|thu|fri|sat)s?(?=\s)/i, (m, w) => {
+    if (!/every/i.test(m) && !/days?$/i.test(m.trim())) return m; // plain "fri" is a date, handled below
+    repeat = 'weekly'; date = iso(addDays(td, (DOW3.indexOf(w.slice(0, 3).toLowerCase()) - td.getDay() + 7) % 7)); return ' '; });
+  if (!repeat) t = t.replace(/\s(?:every\sweek|weekly)(?=\s)/i, () => { repeat = 'weekly'; return ' '; });
+  // "in 20 min", "in 2 hours", "in an hour"
+  t = t.replace(/\sin\s(an?|\d{1,3})\s?(m|min|mins|minutes?|h|hr|hrs|hours?)(?=\s)/i, (m, n, u) => {
+    const k = /^an?$/i.test(n) ? 1 : +n, mins = /^h/i.test(u) ? k * 60 : k, x = new Date(Date.now() + mins * 60000);
+    time = pad(x.getHours()) + ':' + pad(x.getMinutes()); date = iso(x); return ' '; });
+  if (!time) t = t.replace(/\s(?:at\s)?noon(?=\s)/i, () => { time = '12:00'; return ' '; });
   t = t.replace(/\s#([\w-]+)/g, (m, tag) => { const p = S.projects.find(p => (p.tag || '').toLowerCase() === tag.toLowerCase()); if (p) { project = p.id; return ' '; } return m; });
   t = t.replace(/\s(?:at\s)?(\d{1,2})(?::(\d{2}))?\s?(am|pm)(?=\s)/i, (m, h, mi, ap) => { h = +h % 12; if (ap.toLowerCase() === 'pm') h += 12; time = pad(h) + ':' + (mi || '00'); return ' '; });
-  if (!time) t = t.replace(/\s(?:at\s)?([01]?\d|2[0-3]):([0-5]\d)(?=\s)/, (m, h, mi) => { time = pad(+h) + ':' + mi; return ' '; });
+  // no am/pm: 1–6 means afternoon, 7–11 means morning, 13–23 is a 24-hour time
+  const guess = (h, mi, lead0) => { h = +h; if (!lead0 && h >= 1 && h <= 6) h += 12; guessed = !lead0 && h >= 7 && h <= 11; return pad(h) + ':' + mi; };
+  if (!time) t = t.replace(/\s(?:at\s)?([01]?\d|2[0-3]):([0-5]\d)(?=\s)/, (m, h, mi) => { time = guess(h, mi, h.length === 2 && h[0] === '0'); return ' '; });
+  if (!time) t = t.replace(/\sat\s(1[0-2]|[1-9])(?=\s)/i, (m, h) => { time = guess(h, '00', false); return ' '; });
   t = t.replace(/\s(today|tonight|tomorrow|tmrw|tmr)(?=\s)/i, (m, w) => { date = iso(/^to(d|n)/i.test(w) ? td : addDays(td, 1)); return ' '; });
   if (!date) t = t.replace(/\s(?:on\s|next\s)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues|tue|wed|thurs|thur|thu|fri|sat)(?=\s)/i, (m, w) => {
     const idx = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(w.slice(0, 3).toLowerCase()); date = iso(addDays(td, (idx - td.getDay() + 7) % 7)); return ' '; });
@@ -123,7 +161,9 @@ function parseQuick(text) {
     let x = new Date(td.getFullYear(), MON.map(s => s.toLowerCase()).indexOf(mo.toLowerCase()), +d); if (x < td) x.setFullYear(x.getFullYear() + 1); date = iso(x); return ' '; });
   if (!date) t = t.replace(/\s(?:on\s)?(\d{1,2})\/(\d{1,2})(?=\s)/, (m, mo, d) => {
     let x = new Date(td.getFullYear(), +mo - 1, +d); if (x < td) x.setFullYear(x.getFullYear() + 1); date = iso(x); return ' '; });
-  return { title: t.replace(/\s+/g, ' ').trim(), date, time, project };
+  // "at 9" typed at 3pm today most likely means 9 tonight
+  if (time && guessed && (!date || date === iso(td)) && time < nowHM()) time = pad(+time.slice(0, 2) + 12) + time.slice(2);
+  return { title: t.replace(/\s+/g, ' ').trim(), date, time, project, notes, repeat };
 }
 
 /* ═════════════ rendering ═════════════ */
@@ -192,24 +232,54 @@ function secToday() {
       <div title="${esc(st().countdownLabel)}"><b>${cd === null ? '–' : cd < 0 ? '✓' : cd}</b><small>${cd !== null && cd >= 0 ? 'Days to ' : ''}${esc(st().countdownLabel || 'Countdown')}</small></div>
     </div></div>`;
 }
+function cdClass(e) { const m = minsUntil(e); return m === null || e.date !== TODAY() ? '' : m <= 0 ? 'now' : m <= 15 ? 'soon' : ''; }
 function secNext() {
-  const e = nextUp();
-  if (!e) return `<div class="card next"><div style="flex:1"><div class="lbl">Next up</div><div class="sub" style="margin-top:3px">Nothing scheduled. Add one with a time, like <i>lab meeting tue 3pm</i>.</div></div></div>`;
-  return `<button class="card next" data-a="editEv" data-id="${e.id}" style="text-align:left;width:100%">
-    <div style="flex:1;min-width:0"><div class="lbl">Next up</div><div class="ttl">${esc(e.title)}</div>
-    <div class="sub">${e.date === TODAY() ? '' : fmtDay(e.date) + ' · '}${e.time ? fmtTime(e.time) + (e.end ? ' – ' + fmtTime(e.end) : '') : 'All day'}</div></div>
-    <span class="pill">${whenLabel(e)}</span></button>`;
+  const [e, then] = upcoming(2);
+  if (!e) return `<div class="card next"><div style="flex:1"><div class="lbl">Next up</div><div class="sub" style="margin-top:3px">Nothing scheduled. Type a time in the box below, like <i>2pm leave for pickup</i>.</div></div></div>`;
+  const when = `${e.date === TODAY() ? '' : fmtDay(e.date) + ' · '}${e.time ? fmtTime(e.time) + (e.end ? ' – ' + fmtTime(e.end) : '') : 'All day'}${e.repeat ? ' · ' + REPEAT[e.repeat].toLowerCase().replace(/ \(.*\)/, '') : ''}`;
+  return `<div class="card next big ${cdClass(e)}" id="nextcard">
+    <button class="nb" data-a="editEv" data-id="${e.id}">
+      <div class="lbl">Next up</div>
+      <div class="cd" data-cd="${e.date}|${e.time || ''}">${whenLabel(e)}</div>
+      <div class="ttl">${esc(e.title)}</div>
+      <div class="sub">${when}</div>
+      ${e.notes ? `<div class="nnotes">${esc(e.notes)}</div>` : ''}
+      ${then ? `<div class="then">Then: ${then.time && then.date === TODAY() ? fmtTime(then.time) : then.date === TODAY() ? 'today' : fmtDay(then.date) + (then.time ? ' ' + fmtTime(then.time) : '')} · ${esc(then.title)}</div>` : ''}
+    </button>
+    <button class="btn sm nd" data-a="evDone" data-id="${e.id}" data-d="${e.date}" aria-label="Done with ${esc(e.title)}">${I.check}Done</button>
+  </div>`;
 }
+// keep the countdown ticking without redrawing the whole screen (so typing isn't interrupted)
+setInterval(() => {
+  const el = document.querySelector('#nextcard .cd'); if (!el || !S) return;
+  const [d, time] = el.dataset.cd.split('|'), e = { date: d, time };
+  if (time && d === TODAY() && minsUntil(e) < -1 && !U.modal && !busy()) { render(); return; } // it's passed: move on to the next one
+  el.textContent = whenLabel(e);
+  const card = document.getElementById('nextcard'); card.classList.remove('now', 'soon'); const c = cdClass(e); if (c) card.classList.add(c);
+}, 15000);
 function secQuick() {
   const sr = 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
   return `<div><form class="quick" data-f="quick">
     <label for="qa" class="sr">Add a task</label>
-    <input id="qa" name="q" autocomplete="off" enterkeyhint="done" placeholder="Add a task… draft slides fri #defense">
+    <input id="qa" name="q" autocomplete="off" enterkeyhint="done" placeholder="2pm leave for pickup · draft slides fri">
     <span class="kbd">⌘K</span>
     ${sr ? `<button type="button" class="mic ${U.listening ? 'on' : ''}" data-a="mic" aria-label="Dictate">${I.mic}</button>` : ''}
     <button class="go" aria-label="Add">${I.plus}</button>
   </form>
-  <div class="hint wide-only">Add <code>fri</code> or <code>dec 3</code> for a date, <code>#tag</code> for a project, and a time like <code>3pm</code> to make it a calendar event.</div></div>`;
+  <div class="hint">Add a time (<code>2pm</code>, <code>at 2:45</code>, <code>in 20 min</code>) to put it on the countdown. <code>// note</code> adds a note, <code>every weekday</code> repeats it. <span class="wide-only">Use <code>fri</code> or <code>dec 3</code> for a date and <code>#tag</code> for a project.</span></div></div>`;
+}
+function secDump() {
+  const L = (S.dump || []).slice().sort((a, b) => (b.created || '').localeCompare(a.created || ''));
+  return `<section class="card flush" id="dump">
+    <div class="h"><span class="t">Brain dump</span><span class="s">no times, just get it out</span></div>
+    <form class="quick dumpq" data-f="dump"><label for="dq" class="sr">Brain dump</label>
+      <input id="dq" name="d" autocomplete="off" enterkeyhint="done" placeholder="Whatever's on your mind…">
+      <button class="go" aria-label="Save note">${I.plus}</button></form>
+    <div class="list">${L.length ? L.map(x => `<div class="task dumprow">
+      <button class="body" data-a="dumpTime" data-id="${x.id}"><span class="tt">${esc(x.text)}</span></button>
+      <span class="acts"><button data-a="dumpTime" data-id="${x.id}" aria-label="Give it a time" title="Give it a time">${I.clock}</button><button data-a="dumpDel" data-id="${x.id}" aria-label="Delete" title="Delete">${U.armed === 'd' + x.id ? '<b style="color:var(--pink);font-size:11px">Del?</b>' : I.x}</button></span>
+    </div>`).join('') : '<div class="empty">Empty. Nice.</div>'}</div>
+  </section>`;
 }
 function taskRow(x) {
   const p = proj(x.project), late = isLate(x), done = x.status === 'done';
@@ -301,14 +371,14 @@ function todayView() {
   if (wide()) {
     return `${banner}<div class="dash">
       <aside class="side">${on('today') ? secToday() : ''}${on('next') ? secNext() : ''}${on('calendar') ? secMonth() : ''}${on('checkins') ? secCheckins(true) : ''}${on('groceries') ? secGroceries() : ''}${secHeads()}</aside>
-      <div class="mainc">${secQuick()}${secCalendar()}${on('mirror') ? secMirror() : ''}
+      <div class="mainc">${secQuick()}${on('dump') ? secDump() : ''}${secCalendar()}${on('mirror') ? secMirror() : ''}
         ${on('todos') && on('projects') ? `<div class="duo">${secTodos()}${secProjects()}</div>` : on('todos') ? secTodos() : on('projects') ? secProjects() : ''}</div></div>`;
   }
-  const map = { today: secToday, next: secNext, calendar: secMonth, todos: secTodos, groceries: secGroceries, checkins: () => secCheckins(false), mirror: secMirror, projects: secProjects };
+  const map = { today: secToday, next: secNext, calendar: secMonth, dump: secDump, todos: secTodos, groceries: secGroceries, checkins: () => secCheckins(false), mirror: secMirror, projects: secProjects };
   const parts = []; let quickPlaced = false;
   for (const s of st().sections) {
     if (!s.on) continue;
-    if (!quickPlaced && s.key !== 'today' && s.key !== 'next' && s.key !== 'calendar') { parts.push(secQuick()); quickPlaced = true; }
+    if (!quickPlaced && s.key !== 'today' && s.key !== 'next') { parts.push(secQuick()); quickPlaced = true; }
     parts.push(map[s.key]());
   }
   if (!quickPlaced) parts.push(secQuick());
@@ -335,7 +405,7 @@ function weekView() {
   for (let i = 0; i < 7; i++) { const d = addDays(start, i), k = iso(d), has = eventsOn(k).length || tasksOn(k).some(x => x.status !== 'done');
     strip += `<button class="${k === sel ? 'on' : ''} ${has ? 'has' : ''} ${k === t ? 'today' : ''}" data-a="selDay" data-k="${k}" aria-label="${DAYNAME[d.getDay()]} ${MON[d.getMonth()]} ${d.getDate()}"><span>${DOW[d.getDay()].toUpperCase()}</span><b>${d.getDate()}</b><i></i></button>`; }
   const evs = eventsOn(sel), tks = tasksOn(sel);
-  const items = evs.map(e => `<button class="it" data-a="editEv" data-id="${e.id}"><span class="tm">${e.time ? fmtTime(e.time) : 'All day'}</span><span class="bd"><b>${esc(e.title)}</b><small>Event${e.end ? ' · until ' + fmtTime(e.end) : ''}</small></span></button>`)
+  const items = evs.map(e => `<button class="it" data-a="editEv" data-id="${e.id}"><span class="tm">${e.time ? fmtTime(e.time) : 'All day'}</span><span class="bd ${doneOn(e, sel) ? 'done' : ''}"><b>${esc(e.title)}</b><small>${e.repeat ? REPEAT[e.repeat].replace(/ \(.*\)/, '') : 'Event'}${e.end ? ' · until ' + fmtTime(e.end) : ''}${doneOn(e, sel) ? ' · done' : ''}</small>${e.notes ? `<small class="nnote">${esc(e.notes)}</small>` : ''}</span></button>`)
     .concat(tks.map(x => { const p = proj(x.project); return `<button class="it ${x.status === 'done' ? 'done' : ''}" data-a="editTask" data-id="${x.id}"><span class="tm">Task</span><span class="bd" style="border-left-color:${p ? p.color : '#c9ced4'}"><b>${esc(x.title)}</b><small>${p ? esc(p.name) : 'No project'}${x.status === 'done' ? ' · done' : ''}</small></span></button>`; }));
   const sd = pISO(sel);
   return `<div class="stack">
@@ -499,13 +569,15 @@ function modal() {
       <div class="two"><div class="field"><label for="m-d">Date</label><input id="m-d" type="date" name="date" value="${esc(x.date || '')}"></div>
       <div class="field"><label for="m-s">Status</label><select id="m-s" name="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
       <div class="field"><label for="m-p">Project</label><select id="m-p" name="project"><option value="">No project</option>${projects().map(p => `<option value="${p.id}" ${x.project === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>${foot}`; }
-  if (m.kind === 'event') { const e = m.id ? S.events.find(v => v.id === m.id) || {} : { title: '', date: m.date || TODAY(), time: '', end: '', remind: null };
+  if (m.kind === 'event') { const e = m.id ? S.events.find(v => v.id === m.id) || {} : { title: m.title || '', date: m.date || TODAY(), time: '', end: '', remind: null, notes: m.notes || '', repeat: '' };
     const rem = e.remind === undefined || e.remind === null ? 'def' : String(e.remind);
     inner = `<h3>${m.id ? 'Edit event' : 'New event'}</h3>
       <div class="field"><label for="m-t">Event</label><input id="m-t" name="title" value="${esc(e.title)}" required></div>
       <div class="field"><label for="m-d">Date</label><input id="m-d" type="date" name="date" value="${esc(e.date)}" required></div>
       <div class="two"><div class="field"><label for="m-s">Starts (blank = all day)</label><input id="m-s" type="time" name="time" value="${esc(e.time || '')}"></div><div class="field"><label for="m-e">Ends</label><input id="m-e" type="time" name="end" value="${esc(e.end || '')}"></div></div>
-      <div class="field"><label for="m-r">Reminder</label><select id="m-r" name="remind">${[['def', `Default (${st().reminders.before.mins ? st().reminders.before.mins + ' min before' : 'at start'})`], ['-1', 'None'], ['0', 'At start'], ['10', '10 min before'], ['30', '30 min before'], ['60', '1 hour before'], ['1440', '1 day before']].map(([v, l]) => `<option value="${v}" ${rem === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>${foot}`; }
+      <div class="field"><label for="m-r">Reminder</label><select id="m-r" name="remind">${[['def', `Default (${st().reminders.before.mins ? st().reminders.before.mins + ' min before' : 'at start'})`], ['-1', 'None'], ['0', 'At start'], ['10', '10 min before'], ['30', '30 min before'], ['60', '1 hour before'], ['1440', '1 day before']].map(([v, l]) => `<option value="${v}" ${rem === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label for="m-rp">Repeat${e.repeat ? ' (changes apply to every one)' : ''}</label><select id="m-rp" name="repeat">${Object.entries(REPEAT).map(([v, l]) => `<option value="${v}" ${(e.repeat || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label for="m-nt">Notes</label><textarea id="m-nt" name="notes" rows="3" placeholder="Bring the permission slip, park on the side…">${esc(e.notes || '')}</textarea></div>${foot}`; }
   if (m.kind === 'proj') { const p = m.id ? proj(m.id) || {} : { name: '', tag: '', color: COLORS[S.projects.length % COLORS.length] };
     inner = `<h3>${m.id ? 'Edit project' : 'New project'}</h3>
       <div class="field"><label for="m-n">Name</label><input id="m-n" name="name" value="${esc(p.name)}" required></div>
@@ -528,7 +600,7 @@ $root.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
   const a = b.dataset.a, id = b.dataset.id, k = b.dataset.k;
   if (a === 'scrim') { if (e.target === b) { U.modal = null; U.armed = null; render(); } return; }
-  if (!['delTask', 'mdel', 'delAff', 'gdel', 'clearShop'].includes(a)) U.armed = null;
+  if (!['delTask', 'mdel', 'delAff', 'gdel', 'clearShop', 'dumpDel'].includes(a)) U.armed = null;
   const T = id && S && S.tasks.find(t => t.id === id);
   switch (a) {
     case 'tab': goTab(k); break;
@@ -581,6 +653,11 @@ $root.addEventListener('click', e => {
     case 'pushOn': enablePush(); break;
     case 'pushOff': disablePush(); break;
     case 'testPush': testPush(); break;
+    case 'evDone': { const ev = S.events.find(x => x.id === id); if (!ev) break; const d = b.dataset.d;
+      store.patch('events', id, { doneOn: (ev.doneOn || []).filter(x => x >= iso(addDays(today0(), -30))).concat([d]) });
+      toast(`Nice. ${ev.title} is done`); break; }
+    case 'dumpTime': { const x = (S.dump || []).find(v => v.id === id); if (x) { U.modal = { kind: 'event', title: x.text, date: TODAY(), fromDump: id }; render(); } break; }
+    case 'dumpDel': if (U.armed === 'd' + id) { store.del('dump', id); U.armed = null; } else { U.armed = 'd' + id; render(); } break;
     case 'mic': dictate('qa'); break;
     case 'micShop': dictate('gq'); break;
   }
@@ -605,9 +682,11 @@ $root.addEventListener('submit', async e => {
     const q = (fd.get('q') || '').trim(); if (!q) return;
     const r = parseQuick(q); if (!r.title) { toast('Add a few words for the task'); return; }
     f.reset();
-    if (r.time) { const d = r.date || TODAY(); store.put('events', { title: r.title, date: d, time: r.time, end: '', remind: null }); toast(`Event added · ${fmtDay(d)} ${fmtTime(r.time)}`); }
+    if (r.time || r.repeat) { const d = r.date || TODAY();
+      store.put('events', { title: r.title, date: d, time: r.time || '', end: '', remind: null, notes: r.notes, repeat: r.repeat, doneOn: [] });
+      toast(`Added · ${r.repeat ? REPEAT[r.repeat].replace(/ \(.*\)/, '').toLowerCase() : fmtDay(d)}${r.time ? ' ' + fmtTime(r.time) : ''}`); }
     else { const d = r.date ?? (U.todo === 'tomorrow' ? iso(addDays(today0(), 1)) : U.todo === 'upcoming' ? '' : TODAY());
-      store.put('tasks', { title: r.title, date: d, project: r.project || '', status: 'todo', created: new Date().toISOString() }); toast(d ? `Added for ${fmtDay(d)}` : 'Added'); }
+      store.put('tasks', { title: r.title + (r.notes ? ' (' + r.notes + ')' : ''), date: d, project: r.project || '', status: 'todo', created: new Date().toISOString() }); toast(d ? `Added for ${fmtDay(d)}` : 'Added'); }
     render(); return;
   }
   if (kind === 'modal') {
@@ -616,7 +695,10 @@ $root.addEventListener('submit', async e => {
       putTask({ ...prev, id: m.id || undefined, title: fd.get('title').trim(), date: fd.get('date') || '', project: fd.get('project') || '', status,
         doneAt: status === 'done' ? (prev.doneAt || TODAY()) : null, created: prev.created || new Date().toISOString() }); }
     if (m.kind === 'event') { const r = fd.get('remind');
-      store.put('events', { id: m.id || undefined, title: fd.get('title').trim(), date: fd.get('date'), time: fd.get('time') || '', end: fd.get('end') || '', remind: r === 'def' ? null : +r }); }
+      const prev = m.id ? S.events.find(v => v.id === m.id) || {} : {};
+      store.put('events', { ...prev, id: m.id || undefined, title: fd.get('title').trim(), date: fd.get('date'), time: fd.get('time') || '', end: fd.get('end') || '', remind: r === 'def' ? null : +r,
+        notes: (fd.get('notes') || '').trim(), repeat: fd.get('repeat') || '', doneOn: prev.doneOn || [] });
+      if (m.fromDump) store.del('dump', m.fromDump); }
     if (m.kind === 'proj') { const prev = m.id ? proj(m.id) || {} : {};
       store.put('projects', { ...prev, id: m.id || undefined, name: fd.get('name').trim(), tag: fd.get('tag').trim().replace(/\s+/g, '-'), color: fd.get('color') || prev.color || COLORS[0],
         status: prev.status || 'Active', notes: prev.notes || '', updated: TODAY(), order: prev.order ?? S.projects.length }); }
@@ -632,6 +714,8 @@ $root.addEventListener('submit', async e => {
     toast(names.length === 1 ? 'Added' : `Added ${names.length} items`);
     return;
   }
+  if (kind === 'dump') { const d = (fd.get('d') || '').trim(); if (!d) return; f.reset(); U.refocus = 'dq';
+    store.put('dump', { text: d, created: new Date().toISOString() }); render(); return; }
   if (kind === 'aff') { const a = (fd.get('a') || '').trim(); if (!a) return; f.reset(); store.setSettings({ affirmations: (st().affirmations || []).concat([a]) }); render(); return; }
   if (kind === 'import') { await importBackup(fd.get('json')); return; }
 });
@@ -711,7 +795,7 @@ async function disablePush() {
 }
 async function testPush() {
   store.requestTest();
-  try { const reg = await navigator.serviceWorker.ready; reg.showNotification('Preview: this is how reminders look', { body: 'A real test from the reminder service will follow within about 15 minutes.', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png' }); } catch (_) {}
+  try { const reg = await navigator.serviceWorker.ready; reg.showNotification('Preview: this is how reminders look', { body: 'A real test from the reminder service will follow within about 15 minutes.', icon: 'icon-192.png', badge: 'badge-96.png' }); } catch (_) {}
   toast('Test requested');
 }
 

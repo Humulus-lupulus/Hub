@@ -49,7 +49,7 @@ async function runForUser(userDoc) {
   const due = []; // {key, at, title, body, url, quietOk}
 
   const [tasksSnap, eventsSnap, daySnap] = await Promise.all([
-    base.collection('tasks').get(), base.collection('events').where('date', '>=', yesterday).get(), base.collection('days').doc(today).get()
+    base.collection('tasks').get(), base.collection('events').get(), base.collection('days').doc(today).get()
   ]);
   const tasks = tasksSnap.docs.map(d => d.data());
 
@@ -71,8 +71,24 @@ async function runForUser(userDoc) {
       due.push({ key: `weekly:${day}`, at: zoned(day, R.weekly.time, tz), title: 'Weekly review is ready', body: 'Two minutes to look back and plan next week.', url: './#review' });
     }
   }
+  // repeating events: work out which days they land on (yesterday through two days ahead covers every reminder offset)
+  const dowOf = ymd => new Date(ymd + 'T12:00:00Z').getUTCDay();
+  const occurs = (e, d) => {
+    if (!e.repeat) return e.date === d;
+    if (!e.date || d < e.date) return false;
+    if (e.repeat === 'daily') return true;
+    if (e.repeat === 'weekdays') return dowOf(d) >= 1 && dowOf(d) <= 5;
+    if (e.repeat === 'weekly') return dowOf(d) === dowOf(e.date);
+    return false;
+  };
+  const occs = [];
   for (const doc of eventsSnap.docs) {
-    const e = doc.data(); if (!e.time) continue;
+    const e = doc.data();
+    if (!e.repeat) { if (e.date >= yesterday) occs.push([doc, e]); continue; }
+    for (let i = -1; i <= 2; i++) { const d = addDaysYMD(today, i); if (occurs(e, d) && !(e.doneOn || []).includes(d)) occs.push([doc, { ...e, date: d }]); }
+  }
+  for (const [doc, e] of occs) {
+    if (!e.time) continue;
     const mins = e.remind === null || e.remind === undefined ? (R.before.on ? +R.before.mins : -1) : +e.remind;
     if (mins < 0) continue;
     const start = zoned(e.date, e.time, tz);

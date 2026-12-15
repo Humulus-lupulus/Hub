@@ -1,10 +1,10 @@
 // Service worker: offline support + push notifications.
 // Bump VERSION whenever you change app files so phones pick up the update.
-const VERSION = 'hub-v3';
+const VERSION = 'hub-v4';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './store.js', './config.js',
-  './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
-  './icons/apple-touch-icon.png', './icons/badge-96.png'
+  './manifest.webmanifest', './icon-192.png', './icon-512.png',
+  './apple-touch-icon.png', './badge-96.png'
 ];
 
 self.addEventListener('install', e => {
@@ -46,8 +46,8 @@ self.addEventListener('push', e => {
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: "Sarah's Hub", body: e.data ? e.data.text() : '' }; }
   e.waitUntil(self.registration.showNotification(d.title || "Sarah's Hub", {
     body: d.body || '',
-    icon: './icons/icon-192.png',
-    badge: './icons/badge-96.png',
+    icon: './icon-192.png',
+    badge: './badge-96.png',
     tag: d.tag || undefined,
     data: { url: d.url || './' }
   }));

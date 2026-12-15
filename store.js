@@ -3,7 +3,7 @@
 import { CONFIG } from './config.js';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
-const COLLS = ['tasks', 'events', 'projects', 'days', 'reviews', 'subs', 'grocery'];
+const COLLS = ['tasks', 'events', 'projects', 'days', 'reviews', 'subs', 'grocery', 'dump'];
 
 export const DEFAULT_SETTINGS = {
   name: 'Sarah',
@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS = {
   bannerImage: '',
   hideAff: false,
   sections: [
-    { key: 'today', on: true }, { key: 'next', on: true }, { key: 'calendar', on: true }, { key: 'todos', on: true }, { key: 'groceries', on: true },
+    { key: 'today', on: true }, { key: 'next', on: true }, { key: 'dump', on: true }, { key: 'calendar', on: true }, { key: 'todos', on: true }, { key: 'groceries', on: true },
     { key: 'checkins', on: true }, { key: 'mirror', on: true }, { key: 'projects', on: false }
   ],
   reminders: {
@@ -52,12 +52,18 @@ export function mergeSettings(s) {
   const r = Object.assign({}, d.reminders, o.reminders || {});
   for (const k of Object.keys(d.reminders)) r[k] = Object.assign({}, d.reminders[k], (o.reminders || {})[k] || {});
   let sections = Array.isArray(o.sections) ? o.sections.filter(x => d.sections.some(y => y.key === x.key)) : d.sections;
-  for (const x of d.sections) if (!sections.some(y => y.key === x.key)) sections = sections.concat([x]);
+  // new sections land next to where they sit in the defaults, not at the very bottom
+  d.sections.forEach((x, di) => {
+    if (sections.some(y => y.key === x.key)) return;
+    let at = sections.length;
+    for (let j = di - 1; j >= 0; j--) { const p = sections.findIndex(y => y.key === d.sections[j].key); if (p >= 0) { at = p + 1; break; } }
+    sections = sections.slice(0, at).concat([x], sections.slice(at));
+  });
   return Object.assign({}, d, o, { reminders: r, sections, affirmations: Array.isArray(o.affirmations) ? o.affirmations : d.affirmations });
 }
 
 function emptyState() {
-  return { settings: mergeSettings({}), tasks: [], events: [], projects: [], days: {}, reviews: {}, subs: [], grocery: [], ready: false };
+  return { settings: mergeSettings({}), tasks: [], events: [], projects: [], days: {}, reviews: {}, subs: [], grocery: [], dump: [], ready: false };
 }
 
 /* ───────────── device-only store ───────────── */
@@ -68,7 +74,7 @@ function localStore(onChange, onAuth) {
   if (!S.seeded) { S.projects = SEED_PROJECTS.map(p => ({ id: uid(), ...p, updated: today() })); S.seeded = true; }
   S.settings = mergeSettings(S.settings); S.ready = true;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} onChange(S); };
-  const arr = { tasks: 1, events: 1, projects: 1, subs: 1, grocery: 1 };
+  const arr = { tasks: 1, events: 1, projects: 1, subs: 1, grocery: 1, dump: 1 };
   const api = {
     mode: 'local', state: () => S, status: () => 'local',
     put(coll, obj) { const o = { ...obj, id: obj.id || uid() };

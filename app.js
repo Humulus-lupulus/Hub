@@ -153,6 +153,11 @@ function parseQuick(text) {
   // no am/pm: 1–6 means afternoon, 7–11 means morning, 13–23 is a 24-hour time
   const guess = (h, mi, lead0) => { h = +h; if (!lead0 && h >= 1 && h <= 6) h += 12; guessed = !lead0 && h >= 7 && h <= 11; return pad(h) + ':' + mi; };
   if (!time) t = t.replace(/\s(?:at\s)?([01]?\d|2[0-3]):([0-5]\d)(?=\s)/, (m, h, mi) => { time = guess(h, mi, h.length === 2 && h[0] === '0'); return ' '; });
+  // "at 1245", "at 245" (no colon)
+  if (!time) t = t.replace(/\s(?:at|@)\s?(\d{1,2})([0-5]\d)\s?(am|pm)?(?=\s)/i, (m, h, mi, ap) => {
+    if (+h > 23) return m;
+    if (ap) { let hh = +h % 12; if (ap.toLowerCase() === 'pm') hh += 12; time = pad(hh) + ':' + mi; } else time = guess(h, mi, h.length === 2 && h[0] === '0');
+    return ' '; });
   if (!time) t = t.replace(/\sat\s(1[0-2]|[1-9])(?=\s)/i, (m, h) => { time = guess(h, '00', false); return ' '; });
   t = t.replace(/\s(today|tonight|tomorrow|tmrw|tmr)(?=\s)/i, (m, w) => { date = iso(/^to(d|n)/i.test(w) ? td : addDays(td, 1)); return ' '; });
   if (!date) t = t.replace(/\s(?:on\s|next\s)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues|tue|wed|thurs|thur|thu|fri|sat)(?=\s)/i, (m, w) => {

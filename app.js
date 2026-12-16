@@ -49,8 +49,26 @@ const I = {
   self: ic('<path d="M12 20s-8-5-8-11a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z"/>'),
   cart: ic('<circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M2.5 4H5l2.3 10.8a2 2 0 0 0 2 1.6h7.1a2 2 0 0 0 2-1.6L20.5 8H6"/>'),
   clock: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  dinner: ic('<path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v18M17 3c-2 0-3 2.5-3 6s1 4 3 4v8"/>'),
+  flask: ic('<path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3M7 15h10"/>'),
   dreams: ic('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>')
 };
+const CATS = {
+  family: ['Family', I.family, '#d9487a'], dinner: ["What's for dinner", I.dinner, '#e0892f'], lab: ['Lab', I.flask, '#2a9aa8'],
+  work: ['Work', I.work, '#4f6fd6'], appt: ['Appointments', I.cal, '#8a74e0'], errand: ['Errands', I.cart, '#3fa772'],
+  home: ['Home', I.home, '#b07a3c'], me: ['Me', I.self, '#c25fb5']
+};
+const CAT_WORDS = {
+  dinner: /\b(dinner|supper|crock ?pot|leftovers|meal)\b/i,
+  family: /\b(pick ?up|drop ?off|school|daycare|audrey|alice|kids?|twins|mandy|practice|bus|recital|party)\b/i,
+  lab: /\b(lab|plates?|media|lyophilizer|bioreactor|autoclave|defen[cs]e|thesis|chris|seminar|yeast|culture)\b/i,
+  work: /\b(paralegal|court|client|filing|deposition|attorney|law ?office|work)\b/i,
+  appt: /\b(dentist|doctor|dr\.?|appointment|appt|vet|haircut)\b/i,
+  errand: /\b(store|grocer\w*|pharmacy|target|walmart|costco|gas|post office|bank|return)\b/i,
+  home: /\b(laundry|dishes|clean|trash|bills?|yard)\b/i };
+const guessCat = t => { for (const [k, re] of Object.entries(CAT_WORDS)) if (re.test(t)) return k; return ''; };
+const catOf = e => CATS[e.cat] || null;
+const catDot = e => { const c = catOf(e); return c ? `<span class="cdot" style="--c:${c[2]}" title="${c[0]}">${c[1]}</span>` : ''; };
 const MOODS = [['work', 'Work', I.work], ['body', 'Body', I.body], ['family', 'Family', I.family], ['self', 'Self', I.self], ['home', 'Home', I.home], ['dreams', 'Dreams', I.dreams]];
 const RATE = ['not yet', 'rough', 'okay', 'good', 'great'];
 const STATUS = { todo: 'Not started', doing: 'In progress', done: 'Done' };
@@ -70,9 +88,9 @@ let store = null, S = null;
 const U = {
   tab: 'today', weekOff: 0, monOff: 0, selDay: null, todo: 'today', pf: 'all', affIdx: Math.floor(Math.random() * 50),
   modal: null, armed: null, user: undefined, authMode: 'in', authErr: '', authBusy: false, dirty: false,
-  push: { state: 'unknown' }, listening: false, importOpen: false
+  push: { state: 'unknown' }, listening: false, importOpen: false, agCat: '', agStart: null, agEnd: 60, agScroll: null, agFocus: null
 };
-const fromHash = () => { const h = location.hash.slice(1); if (TABS.some(t => t[0] === h)) U.tab = h; };
+const fromHash = () => { const h = location.hash.slice(1); if (TABS.some(t => t[0] === h) || h === 'agenda') U.tab = h; };
 fromHash();
 
 let toastT;
@@ -181,9 +199,10 @@ function render() {
   if (U.user === undefined || (U.user && !S?.ready)) { $root.innerHTML = `<div class="boot"><span class="dot"></span>Loading your hub…</div>`; return; }
   if (U.user === null) { $root.innerHTML = authView(); return; }
   document.title = st().title;
-  const views = { today: todayView, week: weekView, shop: shopView, projects: projectsView, review: reviewView, me: meView };
+  const views = { agenda: agendaView, today: todayView, week: weekView, shop: shopView, projects: projectsView, review: reviewView, me: meView };
   $root.innerHTML = `<div class="app"><div class="wrap">${header()}${views[U.tab]()}</div>${bnav()}</div>${modal()}`;
   syncBadge();
+  if (U.agScroll) { const el = document.getElementById('ag-' + U.agScroll); U.agScroll = null; if (el) el.scrollIntoView({ block: 'start' }); }
   if (U.refocus) { const el = document.getElementById(U.refocus); U.refocus = null; if (el) el.focus(); }
   if (U.modal && !U.modal.focused) { U.modal.focused = true; const i = $root.querySelector('.modal input:not([type=hidden]), .modal textarea'); if (i && wide()) i.focus(); }
 }
@@ -242,9 +261,10 @@ function secNext() {
   const [e, then] = upcoming(2);
   if (!e) return `<div class="card next"><div style="flex:1"><div class="lbl">Next up</div><div class="sub" style="margin-top:3px">Nothing scheduled. Type a time in the box below, like <i>2pm leave for pickup</i>.</div></div></div>`;
   const when = `${e.date === TODAY() ? '' : fmtDay(e.date) + ' · '}${e.time ? fmtTime(e.time) + (e.end ? ' – ' + fmtTime(e.end) : '') : 'All day'}${e.repeat ? ' · ' + REPEAT[e.repeat].toLowerCase().replace(/ \(.*\)/, '') : ''}`;
-  return `<div class="card next big ${cdClass(e)}" id="nextcard">
+  const cc = catOf(e);
+  return `<div class="card next big ${cdClass(e)}" id="nextcard" ${cc ? `style="--c:${cc[2]}"` : ''}>
     <button class="nb" data-a="editEv" data-id="${e.id}">
-      <div class="lbl">Next up</div>
+      <div class="lbl">${cc ? `<span class="cdot" style="--c:${cc[2]}">${cc[1]}</span>${esc(cc[0])} · ` : ''}Next up</div>
       <div class="cd" data-cd="${e.date}|${e.time || ''}">${whenLabel(e)}</div>
       <div class="ttl">${esc(e.title)}</div>
       <div class="sub">${when}</div>
@@ -281,8 +301,8 @@ function secDump() {
       <input id="dq" name="d" autocomplete="off" enterkeyhint="done" placeholder="Whatever's on your mind…">
       <button class="go" aria-label="Save note">${I.plus}</button></form>
     <div class="list">${L.length ? L.map(x => `<div class="task dumprow">
-      <button class="body" data-a="dumpTime" data-id="${x.id}"><span class="tt">${esc(x.text)}</span></button>
-      <span class="acts"><button data-a="dumpTime" data-id="${x.id}" aria-label="Give it a time" title="Give it a time">${I.clock}</button><button data-a="dumpDel" data-id="${x.id}" aria-label="Delete" title="Delete">${U.armed === 'd' + x.id ? '<b style="color:var(--pink);font-size:11px">Del?</b>' : I.x}</button></span>
+      <button class="body" data-a="dumpMove" data-id="${x.id}"><span class="tt">${esc(x.text)}</span></button>
+      <span class="acts"><button class="mvbtn" data-a="dumpMove" data-id="${x.id}" aria-label="Move to…" title="Move to…">${I.right}Move</button><button data-a="dumpDel" data-id="${x.id}" aria-label="Delete" title="Delete">${U.armed === 'd' + x.id ? '<b style="color:var(--pink);font-size:11px">Del?</b>' : I.x}</button></span>
     </div>`).join('') : '<div class="empty">Empty. Nice.</div>'}</div>
   </section>`;
 }
@@ -355,7 +375,7 @@ function weekGrid(start, opts) {
   const t = TODAY(), now = nowHM(); let html = '';
   for (let i = 0; i < 7; i++) {
     const d = addDays(start, i), k = iso(d);
-    const evs = eventsOn(k).map(e => `<button class="ev ${k < t || (k === t && e.time && (e.end || e.time) < now) ? 'past' : ''}" data-a="editEv" data-id="${e.id}">${e.time ? `<b>${fmtTime(e.time)}</b>` : ''}${esc(e.title)}</button>`).join('');
+    const evs = eventsOn(k).map(e => `<button class="ev ${k < t || (k === t && e.time && (e.end || e.time) < now) ? 'past' : ''}" data-a="editEv" data-id="${e.id}" style="${catOf(e) ? `border-left:3px solid ${catOf(e)[2]}` : ''}">${e.time ? `<b>${fmtTime(e.time)}</b>` : ''}${esc(e.title)}</button>`).join('');
     const tks = tasksOn(k).map(x => `<button class="ev task ${x.status === 'done' ? 'done' : ''}" data-a="editTask" data-id="${x.id}">${esc(x.title)}</button>`).join('');
     html += `<div class="day ${k === t ? 'today' : ''}" style="${opts.tall ? 'min-height:240px' : ''}"><div class="dh">${DOW[d.getDay()]} <b>${d.getDate()}</b><button data-a="${opts.addTask ? 'newTask' : 'newEv'}" data-d="${k}" aria-label="Add on ${DAYNAME[d.getDay()]}">${I.plus}</button></div>${evs}${tks}</div>`;
   }
@@ -410,7 +430,7 @@ function weekView() {
   for (let i = 0; i < 7; i++) { const d = addDays(start, i), k = iso(d), has = eventsOn(k).length || tasksOn(k).some(x => x.status !== 'done');
     strip += `<button class="${k === sel ? 'on' : ''} ${has ? 'has' : ''} ${k === t ? 'today' : ''}" data-a="selDay" data-k="${k}" aria-label="${DAYNAME[d.getDay()]} ${MON[d.getMonth()]} ${d.getDate()}"><span>${DOW[d.getDay()].toUpperCase()}</span><b>${d.getDate()}</b><i></i></button>`; }
   const evs = eventsOn(sel), tks = tasksOn(sel);
-  const items = evs.map(e => `<button class="it" data-a="editEv" data-id="${e.id}"><span class="tm">${e.time ? fmtTime(e.time) : 'All day'}</span><span class="bd ${doneOn(e, sel) ? 'done' : ''}"><b>${esc(e.title)}</b><small>${e.repeat ? REPEAT[e.repeat].replace(/ \(.*\)/, '') : 'Event'}${e.end ? ' · until ' + fmtTime(e.end) : ''}${doneOn(e, sel) ? ' · done' : ''}</small>${e.notes ? `<small class="nnote">${esc(e.notes)}</small>` : ''}</span></button>`)
+  const items = evs.map(e => `<button class="it" data-a="editEv" data-id="${e.id}"><span class="tm">${e.time ? fmtTime(e.time) : 'All day'}</span><span class="bd ${doneOn(e, sel) ? 'done' : ''}" style="${catOf(e) ? 'border-left-color:' + catOf(e)[2] : ''}"><b>${catDot(e)}${esc(e.title)}</b><small>${e.repeat ? REPEAT[e.repeat].replace(/ \(.*\)/, '') : 'Event'}${e.end ? ' · until ' + fmtTime(e.end) : ''}${doneOn(e, sel) ? ' · done' : ''}</small>${e.notes ? `<small class="nnote">${esc(e.notes)}</small>` : ''}</span></button>`)
     .concat(tks.map(x => { const p = proj(x.project); return `<button class="it ${x.status === 'done' ? 'done' : ''}" data-a="editTask" data-id="${x.id}"><span class="tm">Task</span><span class="bd" style="border-left-color:${p ? p.color : '#c9ced4'}"><b>${esc(x.title)}</b><small>${p ? esc(p.name) : 'No project'}${x.status === 'done' ? ' · done' : ''}</small></span></button>`; }));
   const sd = pISO(sel);
   return `<div class="stack">
@@ -422,6 +442,47 @@ function weekView() {
 }
 
 
+
+/* ─── agenda: every day in a list ─── */
+function openAgenda(day) {
+  U.tab = 'agenda'; U.monOff = 0; U.armed = null; U.agFocus = day;
+  U.agStart = day < TODAY() ? day : TODAY(); U.agEnd = Math.max(60, between(U.agStart, day) + 30); U.agScroll = day === U.agStart ? null : day; if (!U.agScroll) window.scrollTo(0, 0);
+  try { history.replaceState(null, '', '#agenda'); } catch (_) {}
+  render();
+}
+function agendaView() {
+  const t = TODAY(); if (!U.agStart) U.agStart = t;
+  const start = pISO(U.agStart); let html = '', shown = 0;
+  for (let i = 0; i < U.agEnd; i++) {
+    const d = addDays(start, i), k = iso(d), evs = eventsOn(k).filter(e => !U.agCat || e.cat === U.agCat), tks = U.agCat ? [] : tasksOn(k);
+    const late = k === t && !U.agCat ? overdue() : [];
+    if (!evs.length && !tks.length && !late.length && k !== t && k !== U.agFocus) continue;
+    shown++;
+    const now = nowHM();
+    const items = evs.map(e => { const done = doneOn(e, k), past = k < t || (k === t && e.time && (e.end || e.time) < now);
+        return `<button class="it ${done || past ? 'done' : ''}" data-a="editEv" data-id="${e.id}"><span class="tm">${e.time ? fmtTime(e.time) : 'All day'}</span>
+          <span class="bd" style="${catOf(e) ? 'border-left-color:' + catOf(e)[2] : ''}"><b>${catDot(e)}${esc(e.title)}</b><small>${e.end ? 'until ' + fmtTime(e.end) : ''}${e.repeat ? (e.end ? ' · ' : '') + REPEAT[e.repeat].replace(/ \(.*\)/, '') : ''}${done ? ' · done' : ''}</small>${e.notes ? `<small class="nnote">${esc(e.notes)}</small>` : ''}</span></button>`; })
+      .concat(tks.concat(late).map(x => { const p = proj(x.project); return `<button class="it ${x.status === 'done' ? 'done' : ''}" data-a="editTask" data-id="${x.id}"><span class="tm">${isLate(x) ? '<span style="color:var(--pink)">Overdue</span>' : 'To-do'}</span>
+          <span class="bd" style="border-left-color:${p ? p.color : '#c9ced4'}"><b>${esc(x.title)}</b>${p ? `<small>${esc(p.name)}</small>` : ''}</span></button>`; }));
+    const rel = between(t, k), relTxt = rel === 0 ? 'Today' : rel === 1 ? 'Tomorrow' : rel === -1 ? 'Yesterday' : rel > 1 && rel < 7 ? '' : '';
+    html += `<section class="agday ${k === t ? 'today' : ''} ${k < t ? 'pastday' : ''}" id="ag-${k}">
+      <div class="agh"><div class="agd"><b>${d.getDate()}</b><span>${DOW[d.getDay()]}</span></div>
+        <div class="agt">${relTxt ? `<b>${relTxt}</b> · ` : ''}${DAYNAME[d.getDay()]}, ${MONFULL[d.getMonth()]} ${d.getDate()}</div>
+        <button class="round sm" data-a="newEv" data-d="${k}" data-c="${U.agCat}" aria-label="Add on ${DAYNAME[d.getDay()]} ${MON[d.getMonth()]} ${d.getDate()}">${I.plus}</button></div>
+      <div class="agenda">${items.length ? items.join('') : '<div class="empty" style="padding:10px 0;text-align:left">Nothing planned.</div>'}</div></section>`;
+  }
+  const endD = addDays(start, U.agEnd - 1);
+  return `<div class="stack narrow">
+    <div class="wkhead"><div><h1>${U.agCat ? esc(CATS[U.agCat][0]) : 'Agenda'}</h1><div class="muted" style="font-size:13px">${MON[start.getMonth()]} ${start.getDate()} – ${MON[endD.getMonth()]} ${endD.getDate()}, ${endD.getFullYear()}</div></div>
+      <div class="r" style="display:flex;gap:6px"><button class="btn sm" data-a="agToday">Today</button><button class="btn sm" data-a="tab" data-k="today">Close</button></div></div>
+    <div class="calchips" role="tablist" aria-label="Which calendar">${[['', 'Everything', I.cal, '#22262d']].concat(Object.entries(CATS).map(([k, c]) => [k, ...c])).map(([k, l, icon, col]) => {
+      const n = k ? S.events.filter(e => e.cat === k).length : 0;
+      return `<button role="tab" aria-selected="${U.agCat === k}" class="${U.agCat === k ? 'on' : ''}" style="--c:${col}" data-a="agCat" data-k="${k}"><span>${icon}</span>${esc(l)}${k && n ? `<i>${n}</i>` : ''}</button>`; }).join('')}</div>
+    <button class="btn sm" style="align-self:flex-start" data-a="agLess" data-k="${U.agStart}">Show earlier</button>
+    <div class="card" style="padding:4px 14px">${html}</div>
+    <button class="btn" data-a="agMore">Show 2 more months</button>
+  </div>`;
+}
 
 /* ─── month calendar ─── */
 function secMonth() {
@@ -435,7 +496,7 @@ function secMonth() {
   while (cells.length > 35 && cells.slice(35).every(c => c.out)) cells.length = 35;
   return `<section class="card">
     <div class="h"><span class="t">Calendar</span><span class="s">${MONFULL[base.getMonth()]} ${base.getFullYear()}</span>
-      <div class="r">${U.monOff ? `<button class="link" data-a="mon" data-k="0">Today</button>` : ''}<button class="round" data-a="mon" data-k="-1" aria-label="Previous month">${I.left}</button><button class="round" data-a="mon" data-k="1" aria-label="Next month">${I.right}</button></div></div>
+      <div class="r"><button class="btn sm" data-a="agenda">Agenda</button>${U.monOff ? `<button class="link" data-a="mon" data-k="0">Today</button>` : ''}<button class="round" data-a="mon" data-k="-1" aria-label="Previous month">${I.left}</button><button class="round" data-a="mon" data-k="1" aria-label="Next month">${I.right}</button></div></div>
     <div class="mhead">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}</div>
     <div class="mgrid">${cells.map(c => `<button class="mday ${c.out ? 'out' : ''} ${c.today ? 'now' : ''}" data-a="monDay" data-k="${c.k}" aria-label="${fmtDay(c.k)}${c.evs ? `, ${c.evs} event${c.evs === 1 ? '' : 's'}` : ''}${c.tks ? `, ${c.tks} task${c.tks === 1 ? '' : 's'}` : ''}">
       <b>${c.n}</b><span class="dots">${c.evs ? '<span class="d e"></span>' : ''}${c.tks ? `<span class="d ${c.late ? 'l' : 't'}"></span>` : ''}</span></button>`).join('')}</div>
@@ -574,10 +635,12 @@ function modal() {
       <div class="two"><div class="field"><label for="m-d">Date</label><input id="m-d" type="date" name="date" value="${esc(x.date || '')}"></div>
       <div class="field"><label for="m-s">Status</label><select id="m-s" name="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
       <div class="field"><label for="m-p">Project</label><select id="m-p" name="project"><option value="">No project</option>${projects().map(p => `<option value="${p.id}" ${x.project === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>${foot}`; }
-  if (m.kind === 'event') { const e = m.id ? S.events.find(v => v.id === m.id) || {} : { title: m.title || '', date: m.date || TODAY(), time: '', end: '', remind: null, notes: m.notes || '', repeat: '' };
+  if (m.kind === 'event') { const e = m.id ? S.events.find(v => v.id === m.id) || {} : { title: m.title || '', date: m.date || TODAY(), time: '', end: '', remind: null, notes: m.notes || '', repeat: '', cat: m.cat || guessCat(m.title || '') };
     const rem = e.remind === undefined || e.remind === null ? 'def' : String(e.remind);
     inner = `<h3>${m.id ? 'Edit event' : 'New event'}</h3>
       <div class="field"><label for="m-t">Event</label><input id="m-t" name="title" value="${esc(e.title)}" required></div>
+      <div class="field"><span class="lbl">Type</span><div class="catpick">${[['', 'None', I.x, '#9aa0a8']].concat(Object.entries(CATS).map(([k, c]) => [k, ...c])).map(([k, l, icon, col]) =>
+        `<label style="--c:${col}"><input type="radio" name="cat" value="${k}" ${(e.cat || '') === k ? 'checked' : ''}><span>${icon}</span><small>${l}</small></label>`).join('')}</div></div>
       <div class="field"><label for="m-d">Date</label><input id="m-d" type="date" name="date" value="${esc(e.date)}" required></div>
       <div class="two"><div class="field"><label for="m-s">Starts (blank = all day)</label><input id="m-s" type="time" name="time" value="${esc(e.time || '')}"></div><div class="field"><label for="m-e">Ends</label><input id="m-e" type="time" name="end" value="${esc(e.end || '')}"></div></div>
       <div class="field"><label for="m-r">Reminder</label><select id="m-r" name="remind">${[['def', `Default (${st().reminders.before.mins ? st().reminders.before.mins + ' min before' : 'at start'})`], ['-1', 'None'], ['0', 'At start'], ['10', '10 min before'], ['30', '30 min before'], ['60', '1 hour before'], ['1440', '1 day before']].map(([v, l]) => `<option value="${v}" ${rem === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -588,6 +651,14 @@ function modal() {
       <div class="field"><label for="m-n">Name</label><input id="m-n" name="name" value="${esc(p.name)}" required></div>
       <div class="field"><label for="m-g">Tag for quick-add (no spaces)</label><input id="m-g" name="tag" value="${esc(p.tag)}" pattern="[A-Za-z0-9_\\-]+" required></div>
       <div class="field"><span class="lbl">Color</span><div style="display:flex;gap:8px;flex-wrap:wrap">${COLORS.map(c => `<label style="display:inline-flex"><input type="radio" name="color" value="${c}" ${p.color === c ? 'checked' : ''} class="sr"><span data-a="pickColor" data-k="${c}" style="width:36px;height:36px;border-radius:50%;background:${c};outline:${p.color === c ? '2px solid #22262d' : 'none'};outline-offset:2px;cursor:pointer"></span></label>`).join('')}</div></div>${foot}`; }
+  if (m.kind === 'move') { const x = (S.dump || []).find(v => v.id === m.id); if (!x) { U.modal = null; return ''; }
+    const opt = (k, l, icon, col, sub) => `<button type="button" class="mvopt" style="--c:${col}" data-a="dmv" data-k="${k}"><span>${icon}</span><b>${l}</b>${sub ? `<small>${sub}</small>` : ''}</button>`;
+    inner = `<h3>Move it to…</h3><p class="muted" style="margin:-4px 0 12px;font-size:14px">“${esc(x.text)}”</p>
+      <div class="lbl" style="margin-bottom:6px">Lists</div>
+      <div class="mvgrid">${opt('grocery', 'Groceries', I.cart, '#3fa772')}${opt('today', 'To-do today', I.check, '#22262d')}${opt('tomorrow', 'To-do tomorrow', I.day, '#454b55')}${opt('someday', 'To-do someday', I.review, '#7c828b', 'no date')}</div>
+      <div class="lbl" style="margin:14px 0 6px">Calendars (you pick the day and time next)</div>
+      <div class="mvgrid">${Object.entries(CATS).map(([k, c]) => opt('cal:' + k, c[0], c[1], c[2])).join('')}${opt('cal:', 'No calendar', I.cal, '#9aa0a8')}</div>
+      <div class="foot" style="margin-top:14px"><button type="button" class="btn" data-a="close">Cancel</button></div>`; }
   if (m.kind === 'mood') { const name = MOODS.find(x => x[0] === m.key)[1], cur = (dayDoc(TODAY()).checkins || {})[m.key] || 0;
     inner = `<h3>How's ${name.toLowerCase()} today?</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
       ${[4, 3, 2, 1].map(r => `<button type="button" class="btn ${cur === r ? 'dark' : ''}" style="min-height:52px" data-a="rate" data-k="${r}">${RATE[r][0].toUpperCase() + RATE[r].slice(1)}</button>`).join('')}</div>
@@ -611,8 +682,12 @@ $root.addEventListener('click', e => {
     case 'tab': goTab(k); break;
     case 'authmode': U.authMode = k; U.authErr = ''; render(); break;
     case 'mon': U.monOff = k === '0' ? 0 : U.monOff + (+k); render(); break;
-    case 'monDay': { U.selDay = k; U.weekOff = Math.round((monday(pISO(k)) - monday(new Date())) / 6048e5); U.tab = 'week'; U.monOff = 0;
-      try { history.replaceState(null, '', '#week'); } catch (_) {} window.scrollTo(0, 0); render(); break; }
+    case 'monDay': openAgenda(k); break;
+    case 'agenda': openAgenda(TODAY()); break;
+    case 'agMore': U.agEnd += 60; render(); break;
+    case 'agLess': U.agStart = iso(addDays(pISO(U.agStart), -30)); U.agScroll = k; render(); break;
+    case 'agToday': openAgenda(TODAY()); break;
+    case 'agCat': U.agCat = k; render(); break;
     case 'wk': U.weekOff = k === '0' ? 0 : U.weekOff + (+k); U.selDay = null; render(); break;
     case 'selDay': U.selDay = k; render(); break;
     case 'todo': U.todo = k; U.pf = 'all'; render(); break;
@@ -628,7 +703,7 @@ $root.addEventListener('click', e => {
     case 'carry': { const w = b.dataset.w, s0 = b.dataset.s; let n = 0; S.tasks.forEach(t => { if (t.status !== 'done' && t.date && t.date >= s0 && t.date < w) { putTask({ ...t, date: w }); n++; } }); toast(`Moved ${n} to next Monday`); break; }
     case 'newTask': U.modal = { kind: 'task', date: b.dataset.d ?? (U.todo === 'tomorrow' ? iso(addDays(today0(), 1)) : U.todo === 'upcoming' ? '' : TODAY()) }; render(); break;
     case 'editTask': U.modal = { kind: 'task', id }; render(); break;
-    case 'newEv': U.modal = { kind: 'event', date: b.dataset.d }; render(); break;
+    case 'newEv': U.modal = { kind: 'event', date: b.dataset.d, cat: b.dataset.c || '' }; render(); break;
     case 'editEv': U.modal = { kind: 'event', id }; render(); break;
     case 'newProj': U.modal = { kind: 'proj' }; render(); break;
     case 'editProj': U.modal = { kind: 'proj', id }; render(); break;
@@ -661,6 +736,13 @@ $root.addEventListener('click', e => {
     case 'evDone': { const ev = S.events.find(x => x.id === id); if (!ev) break; const d = b.dataset.d;
       store.patch('events', id, { doneOn: (ev.doneOn || []).filter(x => x >= iso(addDays(today0(), -30))).concat([d]) });
       toast(`Nice. ${ev.title} is done`); break; }
+    case 'dumpMove': U.modal = { kind: 'move', id }; render(); break;
+    case 'dmv': { const dm = U.modal, x = dm && (S.dump || []).find(v => v.id === dm.id); if (!x) break;
+      if (k.startsWith('cal:')) { const c = k.slice(4); U.modal = { kind: 'event', title: x.text, date: TODAY(), cat: c, fromDump: x.id }; render(); break; }
+      if (k === 'grocery') { store.put('grocery', { name: x.text, done: false, created: new Date().toISOString() }); toast('Moved to groceries'); }
+      else { const d = k === 'today' ? TODAY() : k === 'tomorrow' ? iso(addDays(today0(), 1)) : '';
+        store.put('tasks', { title: x.text, date: d, project: '', status: 'todo', created: new Date().toISOString() }); toast(d ? `Moved to to-dos · ${fmtDay(d)}` : 'Moved to to-dos · someday'); }
+      store.del('dump', x.id); U.modal = null; render(); break; }
     case 'dumpTime': { const x = (S.dump || []).find(v => v.id === id); if (x) { U.modal = { kind: 'event', title: x.text, date: TODAY(), fromDump: id }; render(); } break; }
     case 'dumpDel': if (U.armed === 'd' + id) { store.del('dump', id); U.armed = null; } else { U.armed = 'd' + id; render(); } break;
     case 'mic': dictate('qa'); break;
@@ -687,8 +769,9 @@ $root.addEventListener('submit', async e => {
     const q = (fd.get('q') || '').trim(); if (!q) return;
     const r = parseQuick(q); if (!r.title) { toast('Add a few words for the task'); return; }
     f.reset();
-    if (r.time || r.repeat) { const d = r.date || TODAY();
-      store.put('events', { title: r.title, date: d, time: r.time || '', end: '', remind: null, notes: r.notes, repeat: r.repeat, doneOn: [] });
+    const gc = guessCat(r.title + ' ' + r.notes);
+    if (r.time || r.repeat || gc === 'dinner') { const d = r.date || TODAY();
+      store.put('events', { title: r.title, date: d, time: r.time || '', end: '', remind: null, notes: r.notes, repeat: r.repeat, cat: gc, doneOn: [] });
       toast(`Added · ${r.repeat ? REPEAT[r.repeat].replace(/ \(.*\)/, '').toLowerCase() : fmtDay(d)}${r.time ? ' ' + fmtTime(r.time) : ''}`); }
     else { const d = r.date ?? (U.todo === 'tomorrow' ? iso(addDays(today0(), 1)) : U.todo === 'upcoming' ? '' : TODAY());
       store.put('tasks', { title: r.title + (r.notes ? ' (' + r.notes + ')' : ''), date: d, project: r.project || '', status: 'todo', created: new Date().toISOString() }); toast(d ? `Added for ${fmtDay(d)}` : 'Added'); }
@@ -702,7 +785,7 @@ $root.addEventListener('submit', async e => {
     if (m.kind === 'event') { const r = fd.get('remind');
       const prev = m.id ? S.events.find(v => v.id === m.id) || {} : {};
       store.put('events', { ...prev, id: m.id || undefined, title: fd.get('title').trim(), date: fd.get('date'), time: fd.get('time') || '', end: fd.get('end') || '', remind: r === 'def' ? null : +r,
-        notes: (fd.get('notes') || '').trim(), repeat: fd.get('repeat') || '', doneOn: prev.doneOn || [] });
+        notes: (fd.get('notes') || '').trim(), repeat: fd.get('repeat') || '', cat: fd.get('cat') || '', doneOn: prev.doneOn || [] });
       if (m.fromDump) store.del('dump', m.fromDump); }
     if (m.kind === 'proj') { const prev = m.id ? proj(m.id) || {} : {};
       store.put('projects', { ...prev, id: m.id || undefined, name: fd.get('name').trim(), tag: fd.get('tag').trim().replace(/\s+/g, '-'), color: fd.get('color') || prev.color || COLORS[0],

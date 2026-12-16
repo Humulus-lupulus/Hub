@@ -313,3 +313,53 @@ select.sm{border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-si
 .dumprow .tt{white-space:normal;overflow:visible}
 .agenda .it .bd small.nnote{display:block;white-space:pre-wrap;margin-top:2px}
 .agenda .it .bd.done b{text-decoration:line-through;color:var(--faint)}
+
+/* agenda */
+.agday{border-top:1px solid var(--line);padding:12px 0 4px;scroll-margin-top:12px}
+.agday:first-child{border-top:0}
+.agh{display:flex;align-items:center;gap:12px}
+.agd{width:46px;flex:none;text-align:center;line-height:1}
+.agd b{display:block;font-family:"Instrument Serif",serif;font-weight:400;font-size:30px}
+.agd span{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.agt{flex:1;font-size:13.5px;color:var(--ink2)}
+.agday.today .agd b,.agday.today .agt b{color:var(--accent-ink)}
+.agday.today .agd{background:var(--accent-soft);border-radius:12px;padding:6px 0}
+.agday.pastday{opacity:.6}
+.agday .agenda{padding-left:58px}
+.agday .agenda .it:last-child{border-bottom:0}
+.round.sm{width:36px;height:36px}
+@media (max-width:420px){.agday .agenda{padding-left:0}}
+
+/* categories */
+.cdot{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:6px;background:var(--c);color:#fff;vertical-align:-4px;margin-right:6px}
+.cdot .i{width:13px;height:13px}
+.next.big[style*="--c"]{border-left:6px solid var(--c)}
+.catpick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.catpick label{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;border:1px solid var(--line);border-radius:12px;cursor:pointer;min-height:64px}
+.catpick input{position:absolute;opacity:0;pointer-events:none}
+.catpick span{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:color-mix(in srgb,var(--c) 16%,#fff);color:var(--c)}
+.catpick small{font-size:11px;color:var(--ink2);text-align:center;line-height:1.15}
+.catpick label:has(input:checked){border-color:var(--c);background:color-mix(in srgb,var(--c) 9%,#fff)}
+.catpick label:has(input:checked) span{background:var(--c);color:#fff}
+.catpick label:has(input:focus-visible){outline:2px solid var(--c);outline-offset:2px}
+
+/* calendar filter */
+.calchips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0 4px}
+.calchips::-webkit-scrollbar{display:none}
+.calchips button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border:1px solid var(--line);background:#fff;border-radius:22px;padding:5px 12px 5px 5px;min-height:40px;font-size:13.5px;font-weight:500}
+.calchips span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:color-mix(in srgb,var(--c) 14%,#fff);color:var(--c)}
+.calchips span .i{width:16px;height:16px}
+.calchips i{font-style:normal;font-size:11px;color:var(--muted)}
+.calchips button.on{background:var(--c);border-color:var(--c);color:#fff}
+.calchips button.on span{background:rgba(255,255,255,.22);color:#fff}
+.calchips button.on i{color:rgba(255,255,255,.8)}
+
+/* brain dump: move to */
+.acts .mvbtn{width:auto;padding:0 10px;gap:2px;display:inline-flex;align-items:center;font-size:12.5px;font-weight:600;color:var(--ink2)}
+.acts .mvbtn .i{width:15px;height:15px}
+.mvgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mvopt{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:8px 10px;min-height:52px;text-align:left;background:#fff}
+.mvopt span{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:color-mix(in srgb,var(--c) 15%,#fff);color:var(--c);flex:none}
+.mvopt b{font-weight:600;font-size:13.5px;flex:1;min-width:0}
+.mvopt small{flex-basis:100%;margin:-6px 0 0 42px;font-size:11px;color:var(--muted)}
+.mvopt:active,.mvopt:hover{border-color:var(--c);background:color-mix(in srgb,var(--c) 7%,#fff)}

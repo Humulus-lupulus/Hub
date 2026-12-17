@@ -76,9 +76,35 @@ const THEMES = {
   sky: ['#78cfe6', '#a8e2f1', '#fff5dc', '#f7c4da', '#a99cf0'],
   sunset: ['#f7a58f', '#fbc9a0', '#fff1d6', '#f4b6cf', '#9b8ae6'],
   mint: ['#8edbc6', '#bfeedd', '#fbf8e6', '#c9e6f7', '#9fb7f0'],
-  lavender: ['#b7a8f2', '#d8cdf7', '#fff4ec', '#f9cddd', '#8ec6ea']
+  lavender: ['#b7a8f2', '#d8cdf7', '#fff4ec', '#f9cddd', '#8ec6ea'],
+  dusk: ['#3a2e4a', '#6b4b63', '#c48469', '#e9ae78', '#f4d29e'],
+  forest: ['#7da469', '#b7d199', '#f4edd3', '#e7c38d', '#c88b5c'],
+  bright: ['#ff4f8b', '#ff9f43', '#ffe14d', '#3ddc97', '#4d7cff'],
+  library: ['#2a201a', '#55402f', '#8a6845', '#b8925a', '#dcc59c'],
+  ocean: ['#1f6f9b', '#3fa3c8', '#a9e0ea', '#f3efe3', '#f5c79b']
 };
-const SECTION_NAMES = { today: 'Today and countdown', next: 'Next up', calendar: 'Month calendar', dump: 'Brain dump', todos: 'To-dos', groceries: 'Groceries', checkins: 'Check-ins', mirror: 'Mirror time', projects: 'Projects' };
+// Looks change the colors and fonts of the whole hub. [name, blurb, banner, bg, card, accent, ink, google fonts]
+const LOOKS = {
+  classic: ['Classic', 'Clean and bright', 'sky', '#f5f6f7', '#ffffff', '#4fb7c4', '#22262d', ''],
+  pastel: ['Soft pastel', 'Lavender and pink', 'lavender', '#f9f5ff', '#fffdfe', '#a88be6', '#2f2742', 'Fraunces:opsz,wght@9..144,400;9..144,600&family=Nunito:wght@400;500;600;700'],
+  cozy: ['Cozy dark', 'Warm, easy at night', 'dusk', '#1b1922', '#2a2733', '#f0a86a', '#f2ede6', ''],
+  forest: ['Nature', 'Moss, paper, sunrise', 'forest', '#f2f0e6', '#fbfaf3', '#5e9a59', '#23301f', 'Fraunces:opsz,wght@9..144,400;9..144,600'],
+  bold: ['Bold and bright', 'Loud colors, big type', 'bright', '#fff8ec', '#ffffff', '#ff4f8b', '#151318', 'DM+Serif+Display&family=DM+Sans:wght@400;500;600;700'],
+  academia: ['Dark academia', 'Old library, candlelight', 'library', '#1d1814', '#2a221c', '#b8925a', '#eee3d0', 'Cormorant+Garamond:wght@500;600;700&family=EB+Garamond:wght@400;500;600'],
+  ocean: ['Ocean', 'Calm blues and sand', 'ocean', '#eef5f9', '#fbfdfe', '#2b8fc4', '#10283a', '']
+};
+const fontsLoaded = new Set();
+function loadFonts(spec) {
+  if (!spec || fontsLoaded.has(spec)) return; fontsLoaded.add(spec);
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${spec}&display=swap`; document.head.appendChild(l);
+}
+function applyLook() {
+  const k = LOOKS[st().look] ? st().look : 'classic', L = LOOKS[k], h = document.documentElement;
+  if (h.dataset.look !== k) { if (k === 'classic') delete h.dataset.look; else h.dataset.look = k; }
+  loadFonts(L[7]);
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = L[3];
+}
+const SECTION_NAMES = { today: 'Today and countdown', next: 'Next up', calendar: 'Month calendar', dump: 'Brain dump', focus: 'Focus timer', todos: 'To-dos', groceries: 'Groceries', checkins: 'Check-ins', mirror: 'Mirror time', projects: 'Projects' };
 const REPEAT = { '': "Doesn't repeat", daily: 'Every day', weekdays: 'Weekdays (Mon–Fri)', weekly: 'Every week' };
 const COLORS = ['#4fb7c4', '#c23a6c', '#8f7ee8', '#e8954a', '#3fa772', '#5b8def', '#7c828b'];
 const TABS = [['today', 'Today', I.home, 'Dashboard'], ['week', 'Week', I.cal, 'Planner'], ['shop', 'Shop', I.cart, 'Groceries'], ['projects', 'Projects', I.folder, 'Projects'], ['review', 'Review', I.review, 'Weekly review'], ['me', 'Me', I.user, 'Me']];
@@ -199,6 +225,7 @@ function render() {
   if (U.user === undefined || (U.user && !S?.ready)) { $root.innerHTML = `<div class="boot"><span class="dot"></span>Loading your hub…</div>`; return; }
   if (U.user === null) { $root.innerHTML = authView(); return; }
   document.title = st().title;
+  applyLook();
   const views = { agenda: agendaView, today: todayView, week: weekView, shop: shopView, projects: projectsView, review: reviewView, me: meView };
   $root.innerHTML = `<div class="app"><div class="wrap">${header()}${views[U.tab]()}</div>${bnav()}</div>${modal()}`;
   syncBadge();
@@ -306,6 +333,82 @@ function secDump() {
     </div>`).join('') : '<div class="empty">Empty. Nice.</div>'}</div>
   </section>`;
 }
+/* ─── focus timer: work, break, repeat. Kept by clock time so it survives reloads ─── */
+const FZ_KEY = 'hub-focus-v1';
+const FZ_PRESETS = [[15, 5], [25, 5], [45, 10], [60, 15]];
+const FZ = (() => { let z = {}; try { z = JSON.parse(localStorage.getItem(FZ_KEY)) || {}; } catch (_) {}
+  return Object.assign({ work: 25, brk: 5, phase: 'idle', endAt: 0, left: 0, what: '', day: '', done: 0, sound: true }, z); })();
+function fzSave() { try { localStorage.setItem(FZ_KEY, JSON.stringify(FZ)); } catch (_) {} }
+function fzToday() { if (FZ.day !== TODAY()) { FZ.day = TODAY(); FZ.done = 0; } }
+const fzLen = ph => (ph === 'break' ? FZ.brk : FZ.work) * 60000;
+const fzLeft = () => FZ.phase === 'idle' ? fzLen('work') : FZ.endAt ? Math.max(0, FZ.endAt - Date.now()) : FZ.left;
+const fzRunning = () => (FZ.phase === 'work' || FZ.phase === 'break') && !!FZ.endAt;
+const mmss = ms => { const t = Math.ceil(ms / 1000), m = Math.floor(t / 60), x = t % 60; return m + ':' + pad(x); };
+let fzAudio = null, fzLock = null;
+function fzBeep(times) {
+  if (!FZ.sound) return;
+  try { fzAudio = fzAudio || new (window.AudioContext || window.webkitAudioContext)(); const a = fzAudio;
+    for (let i = 0; i < times; i++) { const o = a.createOscillator(), g = a.createGain(), t0 = a.currentTime + i * 0.35;
+      o.frequency.value = i % 2 ? 660 : 880; o.connect(g); g.connect(a.destination);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.3);
+      o.start(t0); o.stop(t0 + 0.32); } } catch (_) {}
+  try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (_) {}
+}
+async function fzWake(on) {
+  try { if (on && !fzLock && navigator.wakeLock) { fzLock = await navigator.wakeLock.request('screen'); fzLock.addEventListener('release', () => { fzLock = null; }); }
+    if (!on && fzLock) { await fzLock.release(); fzLock = null; } } catch (_) {}
+}
+function fzNotify(title, body) {
+  try { if (document.visibilityState === 'visible' || !('Notification' in window) || Notification.permission !== 'granted') return;
+    navigator.serviceWorker && navigator.serviceWorker.ready.then(r => r.showNotification(title, { body, icon: './icon-192.png', badge: './badge-96.png', tag: 'hub-focus' })); } catch (_) {}
+}
+function fzStart(ph) { fzToday(); FZ.phase = ph; FZ.endAt = Date.now() + fzLen(ph); FZ.left = 0; fzSave(); fzWake(true); }
+function fzAdvance() { // called when a phase hits zero
+  if (FZ.phase === 'work') { fzToday(); FZ.done++; fzStart('break'); fzBeep(3); fzNotify('Break time', `Nice work. Take ${FZ.brk} min.`); toast(`Break time · ${FZ.brk} min`); }
+  else if (FZ.phase === 'break') { fzStart('work'); fzBeep(2); fzNotify('Back to it', `${FZ.work} min${FZ.what ? ' on ' + FZ.what : ''}.`); toast(`Back to it · ${FZ.work} min`); }
+}
+function secFocus() {
+  fzToday();
+  const ph = FZ.phase, left = fzLeft(), total = ph === 'break' ? fzLen('break') : fzLen('work'), pct = Math.max(0, Math.min(1, 1 - left / total));
+  const R0 = 54, C = 2 * Math.PI * R0;
+  const label = ph === 'work' ? 'Focus' : ph === 'break' ? 'Break' : 'Ready';
+  const running = fzRunning(), paused = (ph === 'work' || ph === 'break') && !FZ.endAt;
+  return `<section class="card focus ${ph}" id="focus">
+    <div class="h"><span class="t">Focus timer</span><span class="s">${FZ.done ? `${FZ.done} done today` : 'work a bit, then rest'}</span></div>
+    <div class="fzbody">
+      <div class="fzring" role="timer" aria-live="off">
+        <svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="${R0}" class="trk"/>
+          <circle cx="64" cy="64" r="${R0}" class="arc" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct)).toFixed(1)}" data-c="${C.toFixed(1)}"/></svg>
+        <div class="fzc"><small>${label}${paused ? ' · paused' : ''}</small><b id="fzt">${mmss(left)}</b>${FZ.what && ph !== 'idle' ? `<em>${esc(FZ.what)}</em>` : ''}</div>
+      </div>
+      <div class="fzside">
+        ${ph === 'idle' ? `
+          <div class="fzpre" role="group" aria-label="Work and break length">${FZ_PRESETS.map(([w, b]) => `<button class="${FZ.work === w && FZ.brk === b ? 'on' : ''}" data-a="fzPre" data-k="${w}-${b}"><b>${w}</b><small>${b} break</small></button>`).join('')}</div>
+          <div class="fzadj"><span>Work</span><button class="round sm" data-a="fzAdj" data-k="work:-5" aria-label="Less work time">−</button><b>${FZ.work} min</b><button class="round sm" data-a="fzAdj" data-k="work:5" aria-label="More work time">+</button></div>
+          <div class="fzadj"><span>Break</span><button class="round sm" data-a="fzAdj" data-k="brk:-1" aria-label="Shorter break">−</button><b>${FZ.brk} min</b><button class="round sm" data-a="fzAdj" data-k="brk:1" aria-label="Longer break">+</button></div>
+          <form data-f="fzwhat" class="fzwhat"><label for="fzw" class="sr">Working on</label><input id="fzw" name="w" autocomplete="off" placeholder="What are you working on? (optional)" value="${esc(FZ.what)}"></form>
+          <button class="btn pri fzgo" data-a="fzGo">Start ${FZ.work} min</button>`
+        : `<div class="fzbtns">
+            ${running ? `<button class="btn pri" data-a="fzPause">Pause</button>` : `<button class="btn pri" data-a="fzResume">Resume</button>`}
+            <button class="btn" data-a="fzSkip">${ph === 'work' ? 'Break now' : 'Skip break'}</button>
+            <button class="btn" data-a="fzAdd">+5 min</button>
+            <button class="btn" data-a="fzStop">Stop</button></div>
+          <div class="fznext">${ph === 'work' ? `Then a ${FZ.brk} min break` : `Then ${FZ.work} min of focus`}</div>`}
+        <label class="fzsnd"><input type="checkbox" data-a="fzSound" ${FZ.sound ? 'checked' : ''}> Sound when time's up</label>
+      </div>
+    </div>
+  </section>`;
+}
+// tick once a second: update just the numbers, and move to the next phase when time runs out
+setInterval(() => {
+  if (!fzRunning()) { if (document.title !== "Sarah's Hub" && /^\d+:\d\d /.test(document.title)) document.title = "Sarah's Hub"; return; }
+  if (fzLeft() <= 0) { fzAdvance(); if (!U.modal && !busy()) render(); return; }
+  const left = fzLeft(), t = document.getElementById('fzt');
+  document.title = `${mmss(left)} ${FZ.phase === 'work' ? 'focus' : 'break'} · Sarah's Hub`;
+  if (t) { t.textContent = mmss(left); const arc = document.querySelector('#focus .arc'); if (arc) { const C = +arc.dataset.c; arc.setAttribute('stroke-dashoffset', (C * (left / fzLen(FZ.phase))).toFixed(1)); } }
+}, 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && fzRunning()) { fzWake(true); if (fzLeft() <= 0) { fzAdvance(); render(); } } });
+
 function taskRow(x) {
   const p = proj(x.project), late = isLate(x), done = x.status === 'done';
   return `<div class="task ${done ? 'done' : ''}">
@@ -396,10 +499,10 @@ function todayView() {
   if (wide()) {
     return `${banner}<div class="dash">
       <aside class="side">${on('today') ? secToday() : ''}${on('next') ? secNext() : ''}${on('calendar') ? secMonth() : ''}${on('checkins') ? secCheckins(true) : ''}${on('groceries') ? secGroceries() : ''}${secHeads()}</aside>
-      <div class="mainc">${secQuick()}${on('dump') ? secDump() : ''}${secCalendar()}${on('mirror') ? secMirror() : ''}
+      <div class="mainc">${secQuick()}${on('dump') ? secDump() : ''}${on('focus') ? secFocus() : ''}${secCalendar()}${on('mirror') ? secMirror() : ''}
         ${on('todos') && on('projects') ? `<div class="duo">${secTodos()}${secProjects()}</div>` : on('todos') ? secTodos() : on('projects') ? secProjects() : ''}</div></div>`;
   }
-  const map = { today: secToday, next: secNext, calendar: secMonth, dump: secDump, todos: secTodos, groceries: secGroceries, checkins: () => secCheckins(false), mirror: secMirror, projects: secProjects };
+  const map = { today: secToday, next: secNext, calendar: secMonth, dump: secDump, focus: secFocus, todos: secTodos, groceries: secGroceries, checkins: () => secCheckins(false), mirror: secMirror, projects: secProjects };
   const parts = []; let quickPlaced = false;
   for (const s of st().sections) {
     if (!s.on) continue;
@@ -606,6 +709,11 @@ function meView() {
       <div class="setrow"><div class="tx"><b>Quiet hours</b><small>No reminders between these times</small></div><span class="ctl">${timeIn('reminders.quiet.start', R.quiet.start, 'Quiet hours start')}${timeIn('reminders.quiet.end', R.quiet.end, 'Quiet hours end')}${sw('reminders.quiet.on', R.quiet.on, 'Quiet hours')}</span></div>
       <div class="hint" style="margin:6px 0 0">Times are in ${esc(s.timezone)}. Reminders may arrive up to about 15 minutes late.</div>
     </section>
+    <section class="card"><div class="h"><span class="t">Look</span><span class="s">changes the whole hub</span></div>
+      <div class="looks">${Object.entries(LOOKS).map(([k, L]) => `<button class="${(s.look || 'classic') === k ? 'on' : ''}" data-a="look" data-k="${k}" aria-pressed="${(s.look || 'classic') === k}">
+        <span class="pv" style="background:${L[3]}"><i style="background-image:linear-gradient(100deg,${THEMES[L[2]].join(',')})"></i>
+          <u style="background:${L[4]};color:${L[6]}"><s style="background:${L[5]}"></s>Aa</u></span>
+        <span class="nm"><b>${L[0]}</b><small>${L[1]}</small></span></button>`).join('')}</div></section>
     <section class="card"><div class="h"><span class="t">Banner</span></div><div class="themes">${themes}</div><input type="file" id="photoIn" accept="image/*" class="sr" tabindex="-1"></section>
     <section class="card"><div class="h"><span class="t">Today screen</span><span class="s">order applies on your phone</span></div>${secs}</section>
     <section class="card"><div class="h"><span class="t">You</span></div>
@@ -721,6 +829,7 @@ $root.addEventListener('click', e => {
       else store.setSettings(setPath(k, !cur)); break; }
     case 'secMove': { const i = +k, j = i + (+b.dataset.d), secs = st().sections.slice(); if (j < 0 || j >= secs.length) break; [secs[i], secs[j]] = [secs[j], secs[i]]; store.setSettings({ sections: secs }); break; }
     case 'theme': store.setSettings({ theme: k }); break;
+    case 'look': store.setSettings(st().theme === 'photo' ? { look: k } : { look: k, theme: LOOKS[k][2] }); break;
     case 'photo': document.getElementById('photoIn').click(); break;
     case 'delAff': if (U.armed === 'aff' + k) { const A = st().affirmations.slice(); A.splice(+k, 1); store.setSettings({ affirmations: A }); U.armed = null; } else { U.armed = 'aff' + k; render(); } break;
     case 'importToggle': U.importOpen = !U.importOpen; render(); break;
@@ -736,6 +845,15 @@ $root.addEventListener('click', e => {
     case 'evDone': { const ev = S.events.find(x => x.id === id); if (!ev) break; const d = b.dataset.d;
       store.patch('events', id, { doneOn: (ev.doneOn || []).filter(x => x >= iso(addDays(today0(), -30))).concat([d]) });
       toast(`Nice. ${ev.title} is done`); break; }
+    case 'fzPre': { const [w, b2] = k.split('-').map(Number); FZ.work = w; FZ.brk = b2; fzSave(); render(); break; }
+    case 'fzAdj': { const [f, n] = k.split(':'); FZ[f] = f === 'work' ? Math.min(120, Math.max(5, FZ[f] + +n)) : Math.min(30, Math.max(1, FZ[f] + +n)); fzSave(); render(); break; }
+    case 'fzGo': { const w = document.getElementById('fzw'); if (w) FZ.what = w.value.trim(); fzBeep(0); fzStart('work'); render(); break; }
+    case 'fzPause': FZ.left = fzLeft(); FZ.endAt = 0; fzSave(); fzWake(false); render(); break;
+    case 'fzResume': FZ.endAt = Date.now() + FZ.left; FZ.left = 0; fzSave(); fzWake(true); render(); break;
+    case 'fzSkip': if (FZ.phase === 'work') fzToday(), FZ.done++; fzStart(FZ.phase === 'work' ? 'break' : 'work'); render(); break;
+    case 'fzAdd': if (FZ.endAt) FZ.endAt += 300000; else FZ.left += 300000; fzSave(); render(); break;
+    case 'fzStop': FZ.phase = 'idle'; FZ.endAt = 0; FZ.left = 0; fzSave(); fzWake(false); document.title = "Sarah's Hub"; render(); break;
+    case 'fzSound': FZ.sound = b.checked; fzSave(); break;
     case 'dumpMove': U.modal = { kind: 'move', id }; render(); break;
     case 'dmv': { const dm = U.modal, x = dm && (S.dump || []).find(v => v.id === dm.id); if (!x) break;
       if (k.startsWith('cal:')) { const c = k.slice(4); U.modal = { kind: 'event', title: x.text, date: TODAY(), cat: c, fromDump: x.id }; render(); break; }
@@ -802,6 +920,7 @@ $root.addEventListener('submit', async e => {
     toast(names.length === 1 ? 'Added' : `Added ${names.length} items`);
     return;
   }
+  if (kind === 'fzwhat') { FZ.what = (fd.get('w') || '').trim(); document.activeElement && document.activeElement.blur(); fzStart('work'); render(); return; }
   if (kind === 'dump') { const d = (fd.get('d') || '').trim(); if (!d) return; f.reset(); U.refocus = 'dq';
     store.put('dump', { text: d, created: new Date().toISOString() }); render(); return; }
   if (kind === 'aff') { const a = (fd.get('a') || '').trim(); if (!a) return; f.reset(); store.setSettings({ affirmations: (st().affirmations || []).concat([a]) }); render(); return; }

@@ -11,10 +11,11 @@ export const DEFAULT_SETTINGS = {
   countdownLabel: 'Thesis defense',
   countdownDate: '2026-12-10',
   theme: 'sky',
+  look: 'classic',
   bannerImage: '',
   hideAff: false,
   sections: [
-    { key: 'today', on: true }, { key: 'next', on: true }, { key: 'dump', on: true }, { key: 'calendar', on: true }, { key: 'todos', on: true }, { key: 'groceries', on: true },
+    { key: 'today', on: true }, { key: 'next', on: true }, { key: 'dump', on: true }, { key: 'focus', on: true }, { key: 'calendar', on: true }, { key: 'todos', on: true }, { key: 'groceries', on: true },
     { key: 'checkins', on: true }, { key: 'mirror', on: true }, { key: 'projects', on: false }
   ],
   reminders: {
